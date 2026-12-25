@@ -1,0 +1,73 @@
+\newpage
+\section{The same code budget with optimized rotations}
+We freeze the joint encoder and fit rotations and codebooks on 6,000 training vectors. At $b$ total bytes, each dedicated code has $b/4$ subspaces of width $512/b$, retaining masked zeros. Shared codes have $b$ subspaces of width $128/b$. The four measure columns report scan recall@10 (\%); the last two show mean coverage of the true ten neighbors among 50 or 250 candidates. We exclude self-matches and break ties by ID. RMS uses the weights in Appendix K.
+
+\tab{lr lrrrrrr}
+Collection & Bytes & Layout & Hausdorff & DTW & Fr\'echet & ERP & Top 50 & Top 250\\\midrule
+\quiltrows evidence/budget_detail.tex
+\finish
+
+\newpage
+\section{Sensitivity to quantization and workload}
+\sub{Does a rotation close the gap?} We subtract mean recall@10 for four dedicated OPQ codes from that for one shared plain code, in points. The last column compares coverage at 250 candidates. The paired intervals use 10,000 resamples of test trip IDs rather than training seeds, keeping all four measures together.
+\tab{lrrrrr}
+Collection & Bytes & Scan difference & Lower 95\% & Upper 95\% & Top 250 difference\\\midrule
+\quiltrows evidence/budget_intervals.tex
+\finish
+Dedicated OPQ narrows the gap in several settings, especially on T-Drive. The shared scan still has higher mean recall at every tested budget on each collection. Refinement sometimes reverses this ordering because a shortlist can include true neighbors ranked below tenth.
+
+\sub{A change of coordinates, not another training stage.} Given measure priorities $\alpha_\mu\ge0$ summing to one, define $s_j^2=\sum_\mu\alpha_\mu w_{\mu,j}^2$. For any reconstruction $\hat z$ of $z$,
+\[
+ \sum_\mu\alpha_\mu\lVert w_\mu\odot(z-\hat z)\rVert_2^2
+ =\sum_j s_j^2(z_j-\hat z_j)^2.
+\]
+We fit PQ to $s\odot z$. A coordinate with zero scale contributes nothing to any measure with positive priority, so we reconstruct it as zero. All priorities here are positive. Rescaling changes the distortion objective without changing the number of stored indices or directly optimizing which neighbors the index retrieves.
+
+\sub{Varying ERP priority.} For this sensitivity analysis only, we divide each measure's gate vector by its own root mean square before computing $s$ so that a large global calibration constant cannot dominate the fit. We give ERP the stated priority and divide the rest equally, always evaluating with the original scoring weights. ``Selected'' maximizes mean validation scan recall over plain PQ, unnormalized uniform RMS and the four normalized alternatives. The final column gives held-out recall for that single choice across all test measures.
+\tab{lrrrrrlr}
+& & \multicolumn{4}{c}{Normalized ERP priority} & & \\
+\cmidrule(lr){3-6}
+Collection & Bytes & 10\% & 25\% & 50\% & 75\% & Selected & Test mean\\\midrule
+\quiltrows evidence/budget_sensitivity.tex
+\finish
+In the selected column, rms denotes equal priorities with the learned gate scales intact. The unitERP variants use normalized gates. Table 4 presents fixed policies rather than combining the best entries from these alternatives. Appendix K gives per-measure ERP results and the change in the mean at 16 bytes.
+
+\newpage
+\section{Matched raw-query cost on Porto-1M}
+\sub{Requests.} The second four-layer panel in Appendix AF allows larger dedicated indices. Appendix Y instead matches total code bytes in a separate run. We make two passes over the final 200 trips under four measures. For each query in each pass, we randomize the order of the twelve requests (six indices, with and without refinement). Each request preprocesses and encodes the original trip in memory without reusing any embedding. We thus time 19,200 calls on 200 distinct trips, excluding loading, model and index construction, JIT compilation, warmup, network transfer and disk access.
+
+All encoders (one shared and four specialists) have four layers. We use strict checkpoint loading and compare recomputed CPU vectors with stored vectors before timing. Each shared code array has the same SHA-256 digest across all four measures. Query time includes the dedicated OPQ transform where applicable. We fix the index settings rather than tuning them: IVF-PQ searches 64 of 1,000 lists, and HNSW uses connectivity 32, construction width 128 and search width 256. Faiss uses one thread throughout, including graph construction.
+
+\tab{llrrrrr}
+Index & Request & Hausdorff & DTW & Fr\'echet & ERP & Mean recall\\\midrule
+\quiltrows evidence/request_detail.tex
+\finish
+
+\sub{Whole requests in milliseconds.} We pool both passes across measures for the percentiles. The totals include encoding and refinement, whose mean times we also report separately. Refinement includes exact distances on 250 non-self candidates, sorting by distance then ID, and returning ten IDs. We evaluate the returned IDs against the benchmark's cached neighbors outside the timed region.
+\tab{llrrrrrr}
+Index & Request & Mean & Median & 95th & 99th & Encoding & Refinement\\\midrule
+\quiltrows evidence/request_times.tex
+\finish
+
+In both Porto-1M panels, Top 50 measures coverage of the true ten in the first 50 recorded candidates, not a separately timed request. Appendices H, I and L report earlier runs with different timing boundaries. Index rebuilds, query precision and candidate limits can also change results.
+
+\newpage
+\section{Construction costs and matched exact search}
+\sub{What stays resident?} Both storage estimates cover all four measures, with the second adding 769.55 MiB of raw trips. We timed four builds after encoding and report seconds per index, though a shared deployment needs only one build.
+\tab{lrrrr}
+Index & Index MiB & With raw trips & Minimum build & Maximum build\\\midrule
+\quiltrows evidence/request_cost.tex
+\finish
+We count centroids for PQ, rotations as well for OPQ, and IDs, coarse centroids and residual tables for IVF-PQ. For HNSW we count vectors and 64 base-layer IDs but omit upper levels. While these estimates exclude weights and buffers, the observed peak of 3.79 GiB covers the whole process, including both encoders, all six alternatives and evaluation data.
+
+\sub{Matched exact queries.} We run all methods on one thread in random order per query, using IDs 999800--999899 on Porto-1M and 9900--9999 on GeoLife. Timings include top-ten selection and any applicable summaries and pivots but exclude construction and JIT warmup. Linear search uses bounds and early abandonment, while the tree starts without neural seeds.
+
+\tab{llrrrrrl}
+& & \multicolumn{3}{c}{Mean time (ms)} & \multicolumn{2}{c}{Time ratios} & \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-7}
+Collection & Measure & Full scan & Linear & Tree & Full/tree & Linear/tree & 95\% interval\\\midrule
+\quiltrows evidence/exact_paired_rows.tex
+\finish
+Using the same binary64 distance kernels, both accelerated methods matched all 800 ordered results of exhaustive search, including ID ties. We report ratios of mean latencies and form the linear/tree intervals by resampling 100 paired IDs 10,000 times per setting. This empirical check does not extend Theorem 5.2.
+
+\input{evidence/archive_systems_notes}

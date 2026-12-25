@@ -1,0 +1,31 @@
+\newpage
+\subsection*{What changes when the collection grows?}
+Every Porto-1M prefix uses the same 200 queries, four-layer joint encoder and quantizers fitted on 50,000 trips, even at 10K. For each prefix we recompute neighbors from cached distances, excluding self and breaking ties by ID. Shared uses 16 bytes and dedicated PQ and OPQ use four bytes per measure. We report scores in percent and top-250 coverage gaps in points (shared minus dedicated), with paired query intervals for OPQ.
+
+\begingroup\setlength{\tabcolsep}{2.6pt}
+\tab{lrrrrrrrrr}
+& \multicolumn{3}{c}{Scan recall} & \multicolumn{3}{c}{Top-250 coverage} & \multicolumn{2}{c}{Coverage gap} & OPQ gap\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-9}
+Trips & Shared & PQ & OPQ & Shared & PQ & OPQ & PQ & OPQ & 95\% interval\\\midrule
+\quiltrows evidence/r4_prefix.tex
+\finish\endgroup
+
+The shared code has higher scan recall at every size. At depth 250, OPQ leads on the two smallest prefixes, but shared PQ leads at 500K and 1M. The crossover may also depend on which trips each prefix contains.
+
+\sub{Overlapping reads on NVMe.} We replay the same 500 pairs in randomized mode order. Each shortlist uses 250 aligned direct reads, serially or across eight persistent workers preserving candidate order. One thread scores and selects results. Refinement times (ms) include dispatch, gather and join, excluding pool startup, encoding and scanning. Speedup compares the serial and concurrent means in this run.
+
+\tab{lrrrrrrr}
+& \multicolumn{2}{c}{Warm RAM} & \multicolumn{2}{c}{Serial NVMe} & \multicolumn{2}{c}{Eight workers} & Speedup\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Index & Fetch & Total & Fetch & Total & Fetch & Total & Ratio\\\midrule
+\quiltrows evidence/r4_storage.tex
+\finish
+
+All paths gave identical coordinates, binary64 distances and ordered answers. We timed one query at a time without coalescing reads or changing the layout. Device caching and load were uncontrolled.
+
+\sub{Encoding by original point count.} We average times (ms) over measures and passes per trip, then over trips in each group. Whole includes lookup and search. GeoLife uses six layers and 50 candidates on a Xeon E5-2687W v4 (Appendix V). Porto-1M uses four layers and 250 candidates on a Xeon 6747P (Appendix Q). We therefore cannot isolate the effect of length across collections.
+
+\tab{llrrrrr}
+Collection & Points & Trips & Prepare & Encode & Refine & Whole\\\midrule
+\quiltrows evidence/r4_length.tex
+\finish

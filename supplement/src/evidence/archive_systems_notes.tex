@@ -1,0 +1,8 @@
+\sub{Original specialist construction and search measurements.} The 50,000-trip training subset was used for 930 seconds of pretraining (peak allocation 9.50 GiB). The per-measure ranking times and selected-checkpoint training counts below refer to the original run. The final two columns compare mean single-thread time for the tree (100 queries) with exhaustive distance computation (five timed queries). These unpaired ratios are historical context only; the paired study replaces them for speedup claims.
+\tab{lrrrrr}
+Measure & Ranking (s) & GPU (GiB) & Calls (millions) & Tree (ms) & Original ratio\\\midrule
+Hausdorff & 1,032 & 4.95 & 4.56 & 13.5 & $208.9\times$\\
+DTW & 2,678 & 4.97 & 4.50 & 181.5 & $19.8\times$\\
+Fr\'echet & 4,422 & 4.97 & 4.47 & 23.0 & $171.0\times$\\
+ERP & 4,315 & 4.99 & 4.40 & 93.7 & $43.0\times$\\
+\finish

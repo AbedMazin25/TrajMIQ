@@ -1,0 +1,68 @@
+\newpage
+\section{Equal storage budgets and gate-weighted codebooks}
+\sub{What is held fixed?} For each 10K collection we freeze the six-layer shared encoder and its four scoring rules (seed 2021). We fit codebooks to the first 6,000 vectors only, using Faiss with 25 iterations, one initialization and clustering seed 2021. Here we keep all 128 coordinates, including masked zeros. Table 4 (top) and Appendix X use the same shared codes but repack the dedicated indices. Table 4 (bottom) uses the original fits. With 256 centroids, 6,000 examples give about 23 per centroid, below the Faiss recommendation of 39. Fitting on the same split excludes queries but does not show whether more training data would improve the codebooks.
+
+At 16 bytes total, shared PQ assigns one byte to each eight-coordinate block, whereas four dedicated indices get four bytes each and group 32 coordinates per byte. At 32 and 64 bytes, the shared index splits each block into two and four pieces, respectively, without learning new boundaries. One shared codebook collection costs another 128 KiB and four collections cost 512 KiB. Neither code budget includes raw trajectories or query buffers.
+
+\tab{lrrrrrr}
+& Total bytes & \multicolumn{2}{c}{Recall@10 (\%)} & \multicolumn{2}{c}{After 250 (\%)} & Difference in scan recall\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Collection & per trip & Shared & Four & Shared & Four & Points [95\% interval]\\\midrule
+Porto & 16 & 49.07 & 40.50 & 98.44 & 97.80 & 8.57 [8.23, 8.92]\\
+& 32 & 56.09 & 46.18 & 99.07 & 98.32 & 9.91 [9.60, 10.22]\\
+& 64 & 60.45 & 53.53 & 99.32 & 98.90 & 6.92 [6.67, 7.17]\\
+T-Drive & 16 & 37.86 & 30.02 & 95.44 & 94.38 & 7.84 [7.48, 8.20]\\
+& 32 & 46.08 & 33.65 & 97.23 & 95.23 & 12.43 [12.09, 12.78]\\
+& 64 & 51.90 & 42.11 & 97.98 & 96.65 & 9.79 [9.53, 10.06]\\
+GeoLife & 16 & 52.84 & 44.54 & 98.53 & 98.56 & 8.31 [7.90, 8.72]\\
+& 32 & 59.44 & 49.23 & 99.04 & 98.62 & 10.21 [9.84, 10.58]\\
+& 64 & 65.96 & 55.94 & 99.21 & 98.94 & 10.02 [9.70, 10.33]\\
+\finish
+We give each measure equal weight. For the final column we draw 10,000 paired bootstrap samples of the 3,000 query IDs, keeping each trip's measures together. These pointwise intervals hold the model and collection fixed and do not estimate training variation. We refine using stored rows of raw distances and break ties by ID, so the results measure shortlist coverage, not live refinement time. On GeoLife at 16 bytes the refined gap is $-0.04$ points, with interval $[-0.12,0.05]$. At equal total storage, the shared scan reads more bytes per query. On Porto, lookup and top-ten selection took 0.066, 0.111 and 0.226 ms per query at the three shared budgets versus 0.033, 0.044 and 0.065 ms with separate codes, excluding table construction.
+
+\sub{Which errors matter to ERP?} We compute mean squared error after applying the ERP gate to the reconstructed vectors. Block 14 accounts for 74.1\% of this error on Porto, 69.1\% on T-Drive and 88.0\% on GeoLife. These shares do not tell us how many missed neighbors are due to this block.
+
+We therefore test a weighted fit. Before fitting PQ we scale channel $j$ by $s_j=(\sum_\mu w_{\mu,j}^2/4)^{1/2}$ so that a squared residual equals the mean squared weighted residual across measures. At query time we divide centroids by $s_j$ before applying the requested weights; channels with $s_j=0$ contribute zero. This changes the codebook objective but leaves the encoder and code size unchanged.
+\tab{lrrrrr}
+& \multicolumn{2}{c}{Mean recall@10} & \multicolumn{2}{c}{ERP recall@10} & Mean gain\\\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Collection & Plain & Weighted & Plain & Weighted & Points [95\% interval]\\\midrule
+Porto & 49.07 & 52.50 & 44.90 & 48.47 & 3.43 [3.16, 3.71]\\
+T-Drive & 37.86 & 41.59 & 30.86 & 37.43 & 3.73 [3.46, 4.01]\\
+GeoLife & 52.84 & 55.71 & 40.51 & 47.52 & 2.87 [2.56, 3.19]\\
+\finish
+Weighting raises mean recall on all three collections, but DTW recall falls by 0.12--1.04 points. Plain PQ is the default unless a row explicitly specifies RMS or another alternative.
+
+\newpage
+\section{Measured query performance and refined alternatives}
+\sub{Timing a complete request.} We timed the shared model one request at a time on a single Intel Xeon 6747P CPU thread. Starting with a raw trip in memory, each request prepares the input, runs the four-layer encoder, builds the lookup table and scans the index to select 250 non-self candidates. It then computes distances on raw observations and returns the top 50 IDs, of which the first ten count toward recall. We preload the index and model, excluding startup, compilation, network transfer and disk I/O.
+
+We query each of the 200 held-out Porto-1M trips once per measure and encode it anew for each request. We report latency in milliseconds and compute pooled percentiles from the 800 individual timings rather than averaging percentiles.
+\tab{lrrrrrr}
+Measure & Mean & Median & 95th & 99th & Scan recall & Refined recall\\\midrule
+\RequestRows\finish
+
+Of the mean 17.49 ms per request, preparation took 0.44 ms, encoding 9.25 ms, lookup-table construction 0.17 ms, scanning and selection 6.34 ms, and refinement and output 1.29 ms. The measured rate of 57.13 requests per second describes serial, not concurrent, execution. CPU query embeddings differed slightly from the saved vectors, with a maximum relative error below $9\times10^{-6}$ over 17 checked trips. Unlike this run, the original benchmark in Appendix H starts with encoded queries.
+
+\sub{Matching the refinement budget.} To compare candidate generators without encoding time, we rebuild indices from the four-layer models using 50,000 saved training vectors per measure. Each model uses its own uncompressed query vectors but the same query IDs, raw distance kernels and budget of exactly 250 candidates after self-removal. OPQ uses 20 rotation iterations and IVF-PQ probes 64 of 1,000 lists. We randomize method order per query and time search and selection separately from fitting, excluding CPU query encoding. The refined rows include both search and reranking on raw trips.
+\tab{lrrrrrr}
+Method & Hausdorff & DTW & Fr\'echet & ERP & Mean & Mean ms\\\midrule
+\MatchedRows\finish
+
+Dedicated PQ or OPQ needs 64 bytes of codes per trip across four measures, and IVF-PQ also stores IDs. Each of the two shared variants needs one 16-byte code. For each variant the code array had the same digest across all four searches. This comparison measures the combined effect of the encoder and index, not layout alone. With four layers, gate weighting raised scan recall slightly but did not improve mean refined recall. After refinement, shared PQ exceeded dedicated OPQ by 6.0 points on DTW but trailed by 16.8 on ERP. With the fitted models fixed, 10,000 paired query resamples gave 95\% intervals of $[2.35,9.60]$ and $[-19.95,-13.75]$ points, respectively.
+
+\newpage
+\section{Protocol details for interpreting the comparisons}
+\sub{Data preparation.} We split Porto-10K in stored trip order without assuming that this separates vehicles or dates. For the Beijing data, the preparation scripts split traces at ten-minute gaps, restrict coordinates to the study area and retain trips of 20 to 500 points. They also remove consecutive duplicate fixes for T-Drive and apply a seeded permutation before selecting the study trips for both collections. For the million-trip Porto collection we omit missing traces, filter coordinates, remove consecutive duplicates, truncate at 300 points and require at least 15 points before seeded sampling. All models share the same raw retrieval target: the stored trips before the additional neural input cap.
+
+\sub{Accounting for training.} To obtain the shared times per measure in Table 3, we divide the total time for one pretraining stage and one joint ranking stage by four. The totals for Porto, T-Drive and GeoLife are approximately 32,486, 18,570 and 28,950 seconds. The specialist estimate spreads one pretraining stage across four ranking runs, though the archived Porto results span two pretraining runs. Charging for both would raise the estimate from 7,857 to about 9,259 seconds per measure. The fast shared model took 611--1,213 seconds per measure. Since hardware varies and baseline times can include final encoding, these costs do not give a controlled comparison of training speed.
+
+All mining sources are restricted to training IDs. We estimate scale from 48,000 random pairs per measure for the full 10K model and 50,000 for the four-layer 1M model. The main full joint model uses ten anchors per measure, while the 25-epoch mixing study uses eight. The cached training calls account for only part of the offline cost. On the million-trip split, validation alone compares queries with the first 51,000 trips, or 51 million distance entries per measure. The 0.35--0.36\% figure excludes these entries and benchmark ground truth.
+
+\sub{Run-to-run variation in shared retrieval.} For the archived four-layer models we report mean recall@10 and its sample standard deviation across seeds 2021, 2022 and 2023, not a confidence interval over queries. With scalar weights, sharing a code can have little effect even when recall varies across fits.
+\tab{llrrrr}
+Collection & Storage & Hausdorff & DTW & Fr\'echet & ERP\\\midrule
+\SeedRows\finish
+
+\sub{Reading the ablations.} The four-layer model retains the mass block for Fr\'echet, so removing that block can affect its result. Every variant in Table 6 has higher compressed DTW recall than the reference, but training duration and gradient budgets also vary. The comparison therefore describes the observed configurations rather than isolating the effect of each change. Section 3 of the paper defines the full six-layer geometry.
+
+\sub{Index construction versus verification.} The million-trip exhaustive timing covers distance computation but not a separate top-ten sort. Because the original benchmark stores reference distances at single precision and widens them for ordering, agreement with its neighbor sets is empirical evidence. Theorem 5.2 instead guarantees agreement with exhaustive use of the specified double-precision kernel under the stated numerical conditions. Including the specialized PQ scan but excluding neural encoding, warm starts took 20.55, 177.59, 30.31 and 96.09 ms in the measure order of Appendix H. Only DTW improved over the cold tree.

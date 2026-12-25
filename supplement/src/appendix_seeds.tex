@@ -1,0 +1,20 @@
+\newpage
+\subsection*{GeoLife: all five layouts across three training seeds}
+All layouts share a pretrained backbone within each seed and use the same 36-epoch ranking protocol. Each score averages recall@10 (\%) over four measures and 3,000 test trips. We select on validation queries and report the mean and sample standard deviation over three fits. Refined denotes coverage at 250.
+
+\tab{lllrrrrr}
+Selection & Test & Layout & 2021 & 2022 & 2023 & Mean & SD\\\midrule
+\quiltrows evidence/seed_scores.tex
+\finish
+
+\textbf{PQ16 selection and testing.} We subtract each comparator's recall from TrajMIQ's in points. The SD measures variation across seeds. For pointwise 95\% intervals we hold the fits fixed, average over measures and seeds per trip, then resample 3,000 IDs jointly across layouts 10,000 times.
+
+\begingroup\setlength{\tabcolsep}{3pt}
+\tab{lrrrrrr}
+Comparator & 2021 & 2022 & 2023 & Mean gap & SD & 95\% query interval\\\midrule
+\quiltrows evidence/seed_gaps.tex
+\finish\endgroup
+
+TrajMIQ leads dense mixing and both MLPs for each seed. Its gap to grouped mixing changes sign, but selecting for refinement favors grouped mixing on all three seeds.
+
+\textbf{Training cost.} On GTX 1080 Ti GPUs, the ranking stage averaged 15.33 hours for TrajMIQ, 15.32 for dense mixing, 15.43 for grouped mixing, 14.28 for the masked MLP and 14.17 for the unmasked MLP. These are whole joint runs including validation under all three criteria, not per-measure times. They exclude pretraining and final testing and are separate from the original Table 3 runs.

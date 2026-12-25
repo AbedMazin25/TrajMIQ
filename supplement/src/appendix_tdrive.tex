@@ -1,0 +1,56 @@
+\newpage
+\subsection*{T-Drive: does the same layout win?}
+We repeat the GeoLife protocol on T-Drive, starting all four layouts from the same pretrained checkpoint (seed 2021, epoch 65). We report all scores as percentages, with coverage at 250 in the Refined column.
+
+\tab{llrlrrr}
+Selection & Layout & Epoch & Weights & FP32 & PQ16 & Refined\\\midrule
+FP32 & TrajMIQ & 28 & EMA & 52.545 & 38.889 & 95.731\\
+& Dense mixing & 36 & EMA & 54.462 & 36.248 & 95.867\\
+& Grouped mixing & 32 & EMA & 54.085 & 38.503 & 96.395\\
+& No ranking retraction & 28 & EMA & 53.991 & 39.048 & 95.985\\\midrule
+PQ16 & TrajMIQ & 16 & EMA & 51.761 & 39.653 & 95.725\\
+& Dense mixing & 10 & EMA & 51.887 & 38.747 & 96.020\\
+& Grouped mixing & 12 & EMA & 52.711 & 40.481 & 96.333\\
+& No ranking retraction & 16 & EMA & 52.730 & 40.043 & 95.829\\\midrule
+Refined & TrajMIQ & 22 & EMA & 52.188 & 39.348 & 95.875\\
+& Dense mixing & 18 & EMA & 54.054 & 37.889 & 96.226\\
+& Grouped mixing & 28 & EMA & 54.174 & 38.976 & 96.498\\
+& No ranking retraction & 18 & EMA & 53.112 & 39.769 & 95.933\\
+\finish
+
+\textbf{PQ16 selection and scoring.} TrajMIQ has higher recall on three measures, but grouped mixing has the higher mean because it leads by 5.27 points on ERP.
+
+\tab{lrrrrr}
+Layout & Hausdorff & DTW & Fr\'echet & ERP & Mean\\\midrule
+TrajMIQ & 43.86 & 36.09 & 43.40 & 35.26 & 39.65\\
+Dense mixing & 42.05 & 35.68 & 40.64 & 36.62 & 38.75\\
+Grouped mixing & 43.76 & 35.42 & 42.23 & 40.52 & 40.48\\
+No ranking retraction & 45.51 & 36.37 & 43.91 & 34.39 & 40.04\\\midrule
+TrajMIQ minus dense (points) & $+1.81$ & $+0.41$ & $+2.77$ & $-1.36$ & $+0.91$\\
+\finish
+
+\textbf{T-Drive: uncertainty across queries.} As on GeoLife, we resample paired query IDs 10,000 times and compute differences before rounding. Positive differences favor TrajMIQ.
+
+\tab{lllrrr}
+Selection & Test & Comparator & Difference & Lower 95\% & Upper 95\%\\\midrule
+FP32 & FP32 & Dense mixing & $-1.917$ & $-2.147$ & $-1.686$\\
+FP32 & PQ16 & Dense mixing & $+2.642$ & $+2.295$ & $+2.987$\\
+PQ16 & PQ16 & Dense mixing & $+0.906$ & $+0.593$ & $+1.233$\\
+PQ16 & PQ16 & Grouped mixing & $-0.828$ & $-1.148$ & $-0.505$\\
+PQ16 & PQ16 & No ranking retraction & $-0.391$ & $-0.655$ & $-0.123$\\\midrule
+PQ16 & Refined & Dense mixing & $-0.295$ & $-0.432$ & $-0.153$\\
+Refined & Refined & Dense mixing & $-0.351$ & $-0.485$ & $-0.215$\\
+Refined & Refined & Grouped mixing & $-0.623$ & $-0.762$ & $-0.485$\\
+\finish
+
+\textbf{TrajMIQ minus dense mixing by measure.} Both selection and evaluation use the shared PQ16 scan.
+
+\tab{lrrr}
+Measure & Difference & Lower 95\% & Upper 95\%\\\midrule
+Hausdorff & $+1.813$ & $+1.217$ & $+2.433$\\
+DTW & $+0.407$ & $-0.157$ & $+0.960$\\
+Fr\'echet & $+2.767$ & $+2.190$ & $+3.343$\\
+ERP & $-1.363$ & $-2.020$ & $-0.697$\\
+\finish
+
+Although TrajMIQ leads dense mixing in mean scan recall, dense mixing covers more true neighbors in the 250-candidate shortlist. Releasing the projection constraint improves mean PQ16 recall by 0.39 points in this run. Neither comparison measures variation across seeds.

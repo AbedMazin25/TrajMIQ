@@ -1,0 +1,27 @@
+\newpage
+\subsection*{How many more candidates can a faster scan afford?}
+A dedicated OPQ scan reads fewer bytes, leaving more time for reranking. We keep the four-layer encoder, 200 queries and codes from the first panel in Appendix AF. Shared PQ reranks 250 candidates, while the four 4-byte OPQ indices rerank 250 to 2,000.
+
+\sub{When the original trajectories are in RAM.} For each of the 200 queries under each measure, we randomize the order of nine requests within each of two passes, giving 14,400 timed requests. Each one starts from the original query, runs the encoder and searches the index anew at its own depth. We time actual binary64 comparisons and top-ten selection rather than extrapolating from a shorter list. The first 250 candidates reproduce the original ordered lists for both methods. For OPQ, every shorter list also agrees with the corresponding prefix of the 2,000-candidate search.
+
+The first five scores are recall@10 (\%). The last three columns give mean refinement time, mean whole-request time and the 95th percentile of whole-request time, in milliseconds. Refinement is included in the total. We use one CPU thread as in Appendix Y, but this is a separate run.
+
+\begingroup\setlength{\tabcolsep}{2.5pt}
+\tab{lrrrrrrrrr}
+Index & Trips & Hausdorff & DTW & Fr\'echet & ERP & Mean & Refine & Total & 95th\\\midrule
+\quiltrows evidence/r4_cost.tex
+\finish\endgroup
+
+OPQ first exceeds shared PQ's mean recall at 750 candidates among the depths tested. At 875 candidates its mean latency is closest to that of shared PQ, but both its mean recall and its 95th-percentile latency are higher. These observations neither identify an optimum nor guarantee that both systems meet the same latency bound.
+
+\sub{When the coordinates are on NVMe.} We revisit the same 25 shuffled queries per measure used in the storage replay, this time measuring complete requests from the raw query. We compare 250 candidates for both layouts and also test 625, 750 and 875 for OPQ. Within each query and measure, we interleave the five operating points and two storage paths in random order, giving 1,000 requests in one pass. We use the same eight-worker pool for both indices, with one direct read per candidate and a single thread for scoring and refinement. Measurements exclude warmup and pool creation. Each execution reproduced the corresponding candidate-list digest and top-ten IDs from the larger sweep, and the binary64 distances agreed bit for bit between storage paths.
+
+\begingroup\setlength{\tabcolsep}{3.5pt}
+\tab{lrrrrrrrr}
+& & & \multicolumn{3}{c}{RAM (ms)} & \multicolumn{3}{c}{Direct NVMe (ms)}\\
+\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+Index & Trips & Recall (\%) & Refine & Total & 95th & Refine & Total & 95th\\\midrule
+\quiltrows evidence/r4_media.tex
+\finish\endgroup
+
+At 250 candidates OPQ is faster on both paths. At 875, OPQ takes about as long as shared PQ at 250 in RAM, but 7.87 ms longer on NVMe. Since the samples differ, we compare recall within each table. These results depend on the tested depths, file layout and I/O concurrency.

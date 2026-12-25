@@ -1,0 +1,225 @@
+\clearpage
+\section{Choosing a precision for each block on Porto-1M}
+\sub{What changes at a million trips?} Each additional byte can describe a feature that the index has not yet stored or improve a feature that it already stores. To see why the choice matters, we first keep the four-layer model fixed. We then use the same six-layer architecture as in the main 10K study and ask how much of its full-precision performance a single 16-byte record retains. All scores below give the percentage of the true ten among the first $C$ candidates unless otherwise indicated.
+
+\sub{Where uniform quantization loses neighbors.} On the original 200 queries we score the stored four-layer vectors with the same measure weights on both sides. For each block in turn, we replace only its reconstructed database coordinates with their original values. The converse experiment quantizes just that block and leaves all remaining coordinates in full precision. These diagnostic substitutions do not respect the 16-byte budget. Because they operate on saved vectors with blockwise floating-point accumulation, they need not reproduce the raw-query timings or the last few hits of Appendix AF.
+
+For DTW, restoring $B_{15}$ raises coverage at 250 from 83.65\% to 91.35\%, close to the full-precision 91.55\%. Quantizing $B_{15}$ alone costs 7.20 points. For ERP, restoring $B_{14}$ raises coverage from 79.95\% to 95.10\%, compared with 96.40\% in full precision. Quantizing only that block costs 10.10 points. Restoring $B_{15}$ alone also helps ERP, by 6.35 points. Since a change in one distance can alter which other candidates qualify, the individual gains need not add up to the total loss.
+
+\sub{Redistributing the available bytes.} We merge $B_6,B_7$ into a 16-dimensional subquantizer to give $B_{14}$ a second byte. One split groups count, arc length and radial sum; another gives radial sum its own byte. To double the allocation for $B_{15}$ as well, we also merge $B_{12},B_{13}$. We then compare splitting the coordinates with using a second codebook for the residual in each block. As a separate control, we compress the range of $B_{14}$ with an inverse hyperbolic sine before fitting and undo the transform at decoding. The table uses the same 200 queries and $C=250$.
+
+\tab{lrrrrr}
+Four-layer code & Bytes & Hausdorff & DTW & Fr\'echet & ERP\\\midrule
+Uniform PQ & 16 & 90.70 & 83.65 & 94.10 & 79.95\\
+Range compression & 16 & 90.70 & 83.00 & 94.15 & 64.40\\
+Merge only & 15 & 90.70 & 81.40 & 92.85 & 78.85\\
+Split first three coordinates & 16 & 90.70 & 81.60 & 92.85 & 86.40\\
+Separate radial sum & 16 & 90.70 & 81.90 & 92.95 & 81.40\\
+Split both blocks & 16 & 90.70 & 82.40 & 92.95 & 87.40\\
+Residuals for both blocks & 16 & 90.70 & 84.10 & 93.40 & 93.75\\
+\finish
+
+\sub{Effect of codebook training size.} Faiss recommends 39 examples per centroid, compared with 23.4 in our 10K experiments. For a fixed four-layer Porto-1M encoder, we fit the same 256-centroid PQ on nested prefixes of the training set. At 6,000, 10,000, 25,000 and 50,000 trips, mean direct recall is 33.10, 33.05, 32.76 and 32.33\%, while coverage is 87.46, 87.04, 87.66 and 87.31\%. We use clustering seed 2021 in these refits. The small differences here do not establish that 6,000 examples suffice for every encoder or collection.
+
+\clearpage
+\sub{Fitting the six-layer model.} The six-layer encoder uses 65 pretraining epochs and 36 ranking epochs on the first 50,000 trips (seed 2021). We alternate two 25,000-anchor groups every two epochs, include the exact training positives and select the encoder at epoch 34 by full-precision validation on IDs 50000--50999 against the first 51,000 entries. On a GTX 1080 Ti, pretraining took 12.83 hours, ranking took 28.23 hours and encoding a million trips took 626 seconds. The four-layer comparison uses different hardware, supervision and training schedules, so the change in recall cannot be attributed to depth alone.
+
+\sub{Separating representation quality from the code budget.} With this encoder fixed, we compare plain PQ, a scaled fit, and an allocation based on weighted residual error. For this experiment we first normalize each gate by the root mean square of its weighted training coordinates so that a measure with large units does not determine the allocation. Let $\bar\Psi$ be the coordinate-wise training mean. For the residual fit, write
+\[
+ x=\Psi-\bar\Psi,\qquad t_\mu=\sqrt{\mathbb E_{i,j}(w_{\mu,j}x_{i,j})^2}+10^{-6},\qquad
+ s_j=\max\left(10^{-4},\sqrt{\tfrac14\sum_\mu(w_{\mu,j}/t_\mu)^2}\right).
+\]
+The scaled uniform fit in this experiment uses the same recipe without subtracting $\bar\Psi$, whereas Table 4 uses unnormalized gates. We evaluate each reconstruction in the original weighted coordinates by dividing out $s$. These changes leave the target trajectory measures and the encoder fixed.
+
+\sub{Allocating a byte.} Initially every database trip reconstructs to the mean, so the residual in block $b$ is $r_b=(s\odot x)_b$. At each step, consider the eight blocks with the largest training mean of $\norm{r_b}_2^2$. For each, fit 256 centers to its training residuals and compute the mean reduction in squared error from the nearest center. We retain the fit giving the largest reduction, subtract the selected center from each residual in that block and repeat for sixteen steps. An unchanged candidate fit can be reused. We initialize each new fit at seed $2021+j$ for zero-based step $j$. Database assignments do not enter the choice of block. The rule is greedy, not a solution to a globally optimal rate allocation problem.
+
+\tab{lrrrrrrrrrr}
+Block & $B_0$ & $B_1$ & $B_6$ & $B_7$ & $B_8$ & $B_9$ & $B_{12}$ & $B_{14}$ & $B_{15}$ & Total\\\midrule
+Initial bytes & 1&1&1&1&1&1&1&1&1&9\\
+Residual bytes & 1&0&1&1&1&0&0&2&1&7\\
+\finish
+
+The remaining seven blocks reconstruct to constants, so their contribution to a fixed query is the same for every record. That lets us omit them in ranking without assuming that their original features were identically zero. This allocation is specific to this checkpoint. In particular, the four-layer diagnostic above is not the rule used to select these blocks.
+
+\sub{Scoring a reconstruction.} Within one retained block, write $u=w_{\mu,b}\odot x_{q,b}$ and $a_i=(w_{\mu,b}/s_b)\odot c_{i,k_i}$ for the weighted query and the selected codeword at stage $i$, starting at zero. Then
+\[
+ \left\|u-\sum_i a_i\right\|_2^2=\norm{u-a_0}_2^2+
+ \sum_{i>0}(\norm{a_i}_2^2-2u^\top a_i)+2\sum_{i<j}a_i^\top a_j.
+\]
+The last sum needs tables for pairs of stages in the same block, unlike Proposition 5.1. This identity is in real arithmetic; floating-point evaluation orders need not agree on ties.
+
+\clearpage
+\sub{How the scan uses the two parts of the record.} We store a nine-byte row of initial codes and a seven-byte row of corrections per trip, with the same implicit row ID. To estimate a threshold, we score rows $244j$ for $0\le j<4096$ using the first codes. At $C=250$ we take the 25th smallest sample score, and at $C=500$ the 41st. We then scan the initial codes and use all corrections for non-self rows at or below the threshold. We resolve score ties by increasing ID. The coarse score is not a lower bound, so screening may change the shortlist. The paired replay checks that every list contains $C$ distinct eligible trips. A deployment should rescan without screening if there are too few survivors.
+
+\sub{Memory beyond the codes.} The arrays occupy 16,000,000 bytes in either layout. There are sixteen $256\times8$ FP32 codebooks (128 KiB), one $16\times256$ FP32 query table (16 KiB) and eight $256\times256$ FP32 cross tables per measure (8 MiB allocated across all four). The scan consults four of these tables for Hausdorff, five for Fr\'echet and all eight for DTW and ERP. Each exported attention student occupies 5,842,336 bytes of parameters and normalization constants. The landmark record with gap moments adds only 16 KiB of scalar centers and 64 bytes of pivots. Equal code budgets thus do not imply equal memory footprints. These counts omit working buffers, optional preweighted centers, allocator overhead and the offline encoder. Coordinate storage and offsets are separate (Appendix R).
+
+\sub{The expanded Porto-1M sample.} The following table uses IDs 999000--999999, including the original 200. We obtain ordered reference IDs using the binary64 tree. On all four measures, the ordering for each of the original 200 agrees with the existing exhaustive cache. We inspected this panel during development. It is not an independent test of the later design choices. For the landmark extension we retain the selected eight pivots and refit scoring coefficients on the original 64 validation queries against the first 999,000 trips. The pivot source itself was selected earlier as described in Appendix Z.
+
+\begingroup\setlength{\tabcolsep}{3pt}
+\tab{lrrrrrrrr}
+Index or query model & $C$ & Direct & Haus. & DTW & Fr. & ERP & First three & All four\\\midrule
+\quiltrows evidence/serving_gallery.tex
+\finish\endgroup
+
+The last six columns report coverage at the stated depth (\%). Direct denotes mean recall at ten before refinement, with a dash for scores not reported in the expanded comparison. OPQ4 denotes four four-byte indices built on the same encoder's active coordinates. Rows from Full precision onward use the six-layer encoder. For these offline comparisons we use saved teacher queries or student outputs computed from raw queries. Except for the explicitly screened row, the residual comparisons score the entire decoded database. Student rows use the same residual database with different query vectors. The four-layer request comparison in Appendix AF recomputes queries rather than reading stored embeddings.
+
+For the four-layer model, changing the code raises ERP by 13.44 points (paired 95\% interval 12.24--14.64) but lowers DTW by 1.03 points. For the six-layer model, the two residual scans round to the same mean, but not to the same per-measure scores. We therefore measure the screened system again from raw inputs on a disjoint sample in Appendix AD.
+
+\clearpage
+\sub{Using a smaller encoder at query time.} The database is encoded once with the full model. We train a smaller model to predict the 72 coordinates used by the residual code. The model receives raw positions rather than a precomputed query vector. It uses 33 equally spaced knots along the path, with position, displacement, turn and local observation density features. We distribute each raw point's count and radius between adjacent knots in proportion to its position. This retains information that uniform resampling alone would discard.
+
+The attention student uses two width-three convolutions followed by two 128-dimensional attention layers with four heads. We pool means, maxima and features at knots 0, 8 and 16. We encode both orientations with the same weights and combine their sums and differences with coordinate quantiles, paired steps, signed areas and raw statistics. Separate outputs predict 40 even, 24 odd and eight mass coordinates. Coordinate quantiles also enter the first two blocks directly as a residual connection. The other 56 positions are zero. This student does not inherit the teacher's geometric guarantees. For example, the maximum weighted Hausdorff discrepancy on 20 reversed query pairs was $3.88\times10^{-4}$ for both attention fits.
+
+\sub{Supervision.} We match the retained coordinates with equal parts squared error and smooth absolute error (transition 0.15) after scaling by $s$. We also match the teacher's probability distribution over its nearest 64 decoded training candidates under each measure. This term is the mean teacher-to-student KL divergence, weighted by 0.35. We use a softmax over negative weighted distances, dividing each gate by the root mean square of the uncentered weighted teacher coordinates plus $10^{-6}$. We set the temperature to 0.12 times the median of batch medians of the 33rd distance on the first 50,000 training queries, floored at $10^{-3}$. We exclude each query's own ID.
+
+Both attention fits use AdamW with initial learning rate 0.002, cosine decay to 0.00005, and weight decay 0.0001. Every 25 epochs we check weighted mean squared error on 1,000 validation vectors and retain the best model. The 50K fit uses 300 epochs with batches of 256 on IDs 0--49999, validating on 50000--50999. The 200K fit uses 150 epochs with batches of 512 on IDs 0--199999, validating on 990000--990999. It therefore sees additional database trips, including the teacher's validation inputs, but receives no additional trajectory-distance labels. It is a database-assisted variant, not a matched training-budget comparison. Both mine against the same 50,000 training codes.
+
+\tab{lrrrr}
+Query encoder & $C=250$ & $C=500$ & Mean encoding (ms) & 95th (ms)\\\midrule
+\quiltrows evidence/serving_students.tex
+\finish
+
+These coverage scores (\%) use the 1,000 development queries above. Encoding times use the last 200 only, starting with contiguous coordinates. The convolutional alternative replaces attention with five dilated residual layers. Recall differs from the live runs below because these results use a full decoded scan. In particular, the attention student trained on 200,000 trips gives up 0.70 points at depth 250 relative to the teacher's full scan. We use the live requests, not sums of times from separate experiments, for comparisons with landmarks.
+
+\sub{Maintaining the index.} In a static deployment the teacher and fixed books suffice to encode a new trip. A deletion requires excluding its ID or rebuilding the packed rows, whereas changing the teacher or codebooks can require re-encoding the collection. A new query model can use the same database codes. We have not measured update throughput or drift.
+
+\clearpage
+\section{Paired requests with different scan strategies}
+Here only the residual code uses screening. Appendix AG repeats the comparison on the same queries with a common scan routine for both methods.
+\sub{Which trips serve as queries?} We freeze the two attention students, the residual allocation, screening thresholds and the eight-pivot code with gap moments. We keep the original 64-query landmark validation procedure with a gallery of 999,800 trips. The eight-pivot layout and the per-measure coefficients selected for 250 candidates are held fixed at both depths. The new sample consists of 1,000 IDs drawn without replacement from $[300000,980000)$ with NumPy's default generator (seed 20271223). These trips were searchable database entries, but neither training examples for the students nor queries in the development panel. This is another query sample from Porto, not a second million-trip collection. For each of the four measures the tree supplied the reference top ten, excluding self and resolving ties by ID. An exhaustive binary64 scan on the first eight draws reproduced all 32 ordered lists.
+
+\sub{What is timed?} For each query we shuffle method, depth, measure and medium together (seed 20271223). On one Xeon 6747P compute thread, a request starts by reading the query and converting it to contiguous FP64 coordinates. It includes feature extraction, query encoding, lookup construction, scanning, selection, refinement on the original points, and ordering ten IDs by distance then ID. The student uses NumPy and Numba, with a tanh approximation to GELU. We warm up the kernels before timing. We compute recall outside the timer. Each RAM row covers 4,000 requests; each NVMe row covers the same four measures on the first 64 sampled trips. The primary comparison is Student 50K versus landmarks at 500 candidates in RAM.
+
+\tab{lllrrrrrr}
+Medium & $C$ & Method & Hausdorff & DTW & Fr\'echet & ERP & First three & All four\\\midrule
+\quiltrows evidence/serving_quality.tex
+\finish
+
+Both students recover more ERP neighbors than landmarks at 500 candidates but fewer on each of the other measures. Scores refer to the returned top ten (\%).
+
+\sub{Request time and direct traffic.} All times are milliseconds. The first three columns of measurements are mean components. The last column counts aligned KiB requested per query, not physical device traffic. Eight persistent workers read one enclosing extent per candidate with direct I/O. All 768 direct requests matched the RAM shortlist and distance hashes and the ten returned IDs for the same trips. We kept the RAM reference resident to check the results, so this experiment changes the access path, not the machine's capacity.
+
+\tab{lllrrrrrr}
+Medium & $C$ & Method & Encode & Search & Refine & Mean & 95th & KiB\\\midrule
+\quiltrows evidence/serving_costs.tex
+\finish
+
+\clearpage
+\sub{Where the time goes.} Landmarks take only a few hundredths of a millisecond to encode. Their scan, however, combines pivot and endpoint discrepancies and, for ERP, gap moments. In this replay, only the learned index screens before reading all fields. The observed saving therefore combines differences in representation and scan strategy.
+
+\sub{Uncertainty in paired differences.} We subtract the landmark result for the same trip and measure from each student result. We average the four differences within a trip and resample whole trips with replacement 10,000 times (seed 2021). The brackets give pointwise 95\% percentile intervals for the mean differences, in percentage points for recall and milliseconds for time. Negative time indicates a shorter request. The intervals describe query sampling, not variability across model fits, devices, drivers, or days.
+
+\tab{lllrr}
+Medium & $C$ & Query model & Recall difference & Time difference\\\midrule
+\quiltrows evidence/serving_deltas.tex
+\finish
+
+\sub{What changes when we allow more refinement?} At 250 candidates, landmarks lead both students in mean recall. Doubling the number of candidates narrows the gap, but it also doubles the number of raw trajectory comparisons. At 500, the 50K student's estimated recall difference is $-0.44$ points, with an interval extending to $-0.91$. The 200K estimate is slightly positive, but its interval also includes zero. Neither result establishes higher mean recall. On the 64-query storage sample the uncertainty is greater, even though the time difference still favors the students.
+
+\sub{Differences by measure at 500 candidates in RAM.} Each row uses the same 1,000 queries. Again we hold models fixed and vary only the sampled trips. A four-measure mean implicitly gives ERP one quarter of the weight. Applications that seldom request ERP may prefer landmarks even when the four-measure averages are close.
+
+\tab{lrr}
+Measure & Student 50K minus landmarks & Student 200K minus landmarks\\\midrule
+\quiltrows evidence/serving_paired_measures.tex
+\finish
+
+\sub{A fixed comparison budget versus a fixed time budget.} In RAM, the 50K student with 500 candidates averages 96.87\% recall in 9.66\,ms. Landmarks with 250 candidates average 94.90\% in 11.36\,ms. The former uses twice as many candidate trajectories, so this is a comparison of complete requests, not of equal numbers of distance calls. At the same depth of 500, landmarks reach 97.31\% in 13.10\,ms. These measured points do not establish an optimal depth for either system at every latency target. Appendix Z reports a separate validation-based budget sweep for the original three measures and four-layer configuration.
+
+\sub{What stays fixed across the new comparisons?} Both methods use one 16-byte record per database trajectory for all four measures. The predictions of the student enter only the query table. The database never uses a stored query vector to answer a request, even when the query ID is in the database. The two students share the same 16 million code bytes, so changing the query encoder neither changes candidate storage nor requires another index. Codebooks, cross tables and query weights differ between methods and are counted separately in Appendix AC.
+
+\clearpage
+\sub{Earlier timing sample and multi-measure requests.} We also measured the first 50 trips of the original 200-query test panel. These measurements motivated the larger replay. Methods ran in fixed groups, not in randomized order, and the clock started after slicing the raw query. In particular, the first RAM refinement includes possible compilation overhead. The means at 250 and 500 therefore need not increase monotonically. Use the larger interleaved study above for single requests.
+
+\tab{lrrrrrrrrr}
+& & & \multicolumn{2}{c}{RAM} & \multicolumn{2}{c}{NVMe} & \multicolumn{3}{c}{RAM components}\\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-10}
+Method & $C$ & Recall & Mean & 95th & Mean & 95th & Encode & Scan & Refine\\\midrule
+\quiltrows evidence/serving_single.tex
+\finish
+
+OPQ4 here receives the same 200K query output as the residual scan. This is a transfer test: the student predicts the 72 retained coordinates, setting the rest to zero, while OPQ4 was fitted on the full gated teacher vectors. The student was not optimized for OPQ4. For an encoder-matched comparison use the teacher rows in Table 5 or the four-layer study in Appendix AF.
+
+\sub{Four measures for one incoming trip.} A bundled request encodes the query once, runs four scans, and refines each measure's own candidates. The NVMe path fetches the union of candidate IDs once using eight workers. The RAM path accesses the resident trajectories directly. The last column counts the mean number of distinct candidate IDs per bundle, not page reads. Times in milliseconds are for the entire bundle. The bundle timer includes the union operation and comparing the returned IDs with the reference.
+
+\tab{lrrrrrrr}
+& & & \multicolumn{2}{c}{RAM} & \multicolumn{2}{c}{NVMe} & \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Method & $C$ & Recall & Mean & 95th & Mean & 95th & Distinct IDs\\\midrule
+\quiltrows evidence/serving_bundle4.tex
+\finish
+
+At depth 500 the 200K student and the landmark code request about the same number of distinct trips. Differences in this sample therefore do not show that sharing saves more reads than landmarks. The observed recall ordering on 50 trips also differs from that on 1,000 trips at depth 250, illustrating why we report the two samples separately.
+
+\sub{Four-layer reference.} In the earlier replay of the same 50 IDs, the four-layer residual code at 500 candidates gave 94.90\% in 19.76\,ms in RAM and 31.04\,ms on NVMe. Four OPQ4 indices at 875 gave 92.25\% in 17.84 and 37.15\,ms, respectively. At 250, a four-measure bundle with the residual code fetched 624.9 distinct trips on average and took 57.45\,ms on NVMe, compared with 598.5 trips and 57.42\,ms for the landmark code. The larger study above uses neither these timings nor these query IDs.
+
+\clearpage
+\section{Length, compression, and exact search}
+\sub{How much do the longest trips contribute?} We group queries by the number of observations before compaction. The first score is mean direct recall after shared PQ and the remaining columns are coverage at 250, all in percent. The 10K rows use the six-layer model and the original 3,000 test queries per dataset. Porto-1M uses the earlier four-layer model and the last 200 queries. We report only nonempty groups.
+
+\tab{llrrrrrrr}
+Collection & Points & Queries & Direct & Haus. & DTW & Fr. & ERP & Mean\\\midrule
+\quiltrows evidence/serving_length.tex
+\finish
+
+The 1,018 GeoLife queries above the 256-point encoder limit retain 98.28\% coverage. In T-Drive, by contrast, coverage falls to 83.99\% for the 87 trips above the limit, with DTW accounting for much of the decline. The trend begins before compaction, so differences between length groups cannot be attributed to compaction alone. Only three of the original Porto-1M queries exceed 128 points, which limits what that panel can tell us about longer trips.
+
+\sub{Does a learned shortlist accelerate exact search?} To separate the cost of certification from the cost of obtaining a seed, we start the tree with no candidates, the first 20 shared four-layer PQ candidates, or 20 candidates from the original three-measure landmark score. The times below exclude seed generation. They measure the mean cost of the tree search on IDs 999800--999899, with method order shuffled per query. The final columns give candidate distance calls without and with PQ seeds, and the percentage reduction. For ERP, computing the query's sixteen pivot distances is additional work.
+
+\tab{lrrrrrr}
+& \multicolumn{3}{c}{Search time (ms)} & \multicolumn{2}{c}{Distance calls} & \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+Measure & Cold & PQ & Landmarks & Cold & PQ & Reduction (\%)\\\midrule
+\quiltrows evidence/serving_warm.tex
+\finish
+
+All seeded searches agreed with the cold tree on the ordered top ten. The independent cold-tree comparison against exhaustive evaluation is in Appendix R. The largest mean saving from PQ seeds here is 0.54\,ms on Hausdorff, less than the cost of producing the seeds. We therefore keep exact search independent of the neural index.
+
+\sub{Tree construction.} In the matched post-warmup runs of Appendix R, building the tree takes 1.86, 1.89, 1.85 and 307.96 seconds for Hausdorff, DTW, Fr\'echet and ERP. The first three each use 94.67 MiB of auxiliary arrays beyond the raw coordinates and offsets. ERP uses 233.02 MiB because construction includes distances to sixteen reference trajectories, or 16 million additional evaluations.
+
+\clearpage
+\sub{Changing only the physical partition.} The comparison in Appendix N allows each encoder to adapt to its layout. Here we ask a different question: if we rearrange an already learned representation, what changes when we compress it? Let $P$ be a permutation matrix and apply it to each database vector, query and weight vector. In real arithmetic,
+\[
+ \norm{(Pw_\mu)\odot(Px-Py)}_2=\norm{P(w_\mu\odot(x-y))}_2=\norm{w_\mu\odot(x-y)}_2.
+\]
+A permutation can nevertheless place coordinates that used to have separate codewords in the same subquantizer. We therefore refit all codebooks on the same 6,000 training vectors after each permutation, leaving the six-layer encoder and all four scoring rules fixed (seed 2021).
+
+Within shuffles the coordinates of the 80 even, 40 odd and eight mass positions separately. Across shuffles all 120 intensive positions but keeps the mass block intact. Unrestricted shuffles all 128 coordinates. For each we average over five permutations (seeds 101--105), keeping clustering seed 2021. Each pair below gives mean direct recall and coverage at 250 (\%) over four measures on the 3,000 test trips. The final two columns report the direction test described below.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{lrrrrrr}
+& \multicolumn{4}{c}{Direct / coverage} & \multicolumn{2}{c}{Changed sets (\%)}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-7}
+Collection & Original & Within & Across & Unrestricted & Across & Unrestr.\\\midrule
+\quiltrows evidence/serving_permutations.tex
+\finish\endgroup
+
+\sub{Can masked directions change the ranking?} Suppose two centroids are $(1,1)$ and $(-1,-1)$ and a query uses only the first coordinate. The database points $(0,1)$ and $(0,-1)$ agree on that coordinate but select different centroids, so their decoded first coordinates differ. The mask acts too late to undo that choice. A byte containing only odd features avoids this problem because Hausdorff ignores the entire byte.
+
+For the first permutation of each type we negate the odd coordinates of every database vector before applying the permutation and encoding it again with the same fitted quantizer. This tests the effect of assignment, not of reprocessing raw reversed trips. We exclude the query itself and break ties by increasing ID. On the first 200 test queries, no Hausdorff score changes for the original or within-group partition. For the other two partitions the last columns show how often at least one top-ten ID changes. Even within-group permutations can harm retrieval without breaking the symmetry, since the new blocks were never trained together.
+
+\sub{Varying the number of centers.} In a separate test, we compare the original order to one fixed unrestricted permutation (seed 101, drawn independently of the preceding sequence). Each row summarizes five paired clustering seeds, 2021--2025. We give direct recall (\%) and the mean, smallest and largest original-minus-permuted differences in points. A 128-center fit uses seven bits per position, or 14 packed bytes, versus 16 for 256 centers. We unpack only for scoring and check the reconstruction against Faiss. Both the training examples per center and the rate change, so this is not a fixed-rate test.
+
+\tab{lrrrrrr}
+Collection & Centers & Original & Permuted & Mean gap & Minimum & Maximum\\\midrule
+\quiltrows evidence/serving_k.tex
+\finish
+
+\clearpage
+\sub{Interpreting the retrieval controls.} The comparisons in Section 6 answer different questions. On the 10K collections, the smallest full-precision specialist lead over the nine baselines across the three seeds and their repeats was 0.82 points. When we restrict the database to held-out trips, the specialist leads in all twelve settings and the shared model in ten (Appendices D and E). Against uncompressed standard baselines, choosing the better of aligned PQ and OPQ after seeing each test score would give nine specialist wins. We do not use this choice as a selection rule.
+
+For the shared 10K study, we cache the orientation of a training trip as $2\,\mathrm{id}+\mathbb I[\mathrm{reversed}]$. Exact positives, the current encoder, the frozen encoder with coordinate transport, intermediate or reversed trips, and a combination of landmarks and global negatives correspond to Sources 0 through 4 in Appendix M. Only model inputs are compacted. The distance labels refer to the original points, as do the subsequent refinement costs.
+
+The four-layer Porto-1M specialists use 4.40--4.56 million training comparisons and 51 million validation comparisons each, together about 4.4\% of the number of unordered training pairs. This comparison counts calls, not distinct pairs. It does not include the six-layer model's exact-positive search. In the four-layer comparison at 250 candidates, specialist OPQ and IVF-PQ improve on shared PQ by about 2.0 and 2.9 points, respectively, at higher storage cost. These figures concern the larger-index panel of Appendix AF, not the four-byte dedicated codes.
+
+\sub{Why direct and refined comparisons differ.} At 10K, increasing the Porto shortlist from 100 to 250 raises Hausdorff recall from 92.55\% to 98.65\% and ERP recall from 93.10\% to 98.00\%. On GeoLife, the structured model's lead over dense mixing narrows from 3.78 points at depth 20 to 0.98 at 50. The test depths that first give 90\% mean recall are 50, 54 and 49 for the structured, dense and grouped models, while validation selects 50 for all three. In that CPU sweep, reranking took 5.52\,ms of a 166.67\,ms request. The six-layer model, longer trips and different CPU prevent attributing the entire difference from the original Porto-1M times to length.
+
+\sub{How the query encoder evolved.} The earlier query models below were exploratory, using the same shared PQ16 database as the six-layer 10K reference unless otherwise indicated. The first MLP predicts all 128 coordinates. We also fit a new PQ index to its outputs, and train a model of the same architecture directly on training distances. The last two convolutional models predict 75 coordinates while receiving 53 from the stored teacher vectors. Since those 53 coordinates were not computed inside the timed query, we do not use those models to support any claim about latency from raw input. The attention students in the paired comparisons compute their features from raw positions.
+
+\tab{lrrrrrr}
+Collection & Teacher & MLP query & MLP both & Direct fit & Conv. & Conv. + density\\\midrule
+Porto & 98.44 & 89.84 & 89.06 & 93.57 & 97.05 & 97.46\\
+T-Drive & 95.44 & 71.16 & 69.76 & 84.58 & 89.62 & 92.27\\
+GeoLife & 98.53 & 63.07 & 72.65 & 96.73 & 96.60 & 97.62\\
+\finish
+
+Each entry is mean coverage at 250 (\%). The density model also changes network width and optimization. On the original 200 Porto-1M queries it reaches 83.75\% with the four-layer database, versus 87.03\% for that encoder's own queries. With the six-layer residual code on the 1,000 development queries, the earlier convolutional student reaches 89.93\% versus 94.73\% for the full model. These studies do not isolate the effect of individual input channels.

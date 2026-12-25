@@ -1,0 +1,1 @@
+TrajMIQ: Quantization-Aware Representation Learning for Multi-Measure Trajectory Indexing

@@ -1,0 +1,9 @@
+# Python 3.12. Install the correct PyTorch 2.7.1 wheel first (see RUN.md).
+numpy==1.26.4
+scipy==1.11.4
+numba==0.65.1
+llvmlite==0.47.0
+faiss-cpu==1.9.0.post1
+torch==2.7.1
+tqdm==4.66.5
+pytest==9.0.2

@@ -1,0 +1,24 @@
+\newpage
+\subsection*{What can landmarks recover in 16 bytes?}
+We compress the three-measure adapter to 16-byte records. These variants are not part of the LB-TrajRep release. We use them only for ranking because quantization may invalidate the lower bound.
+
+\sub{Separate landmark codes.} For Hausdorff, we keep the first 16 landmarks in the training selector's output and assign one byte to each minimum distance. For DTW and Fr\'echet we use the first 12 landmarks from the corresponding selector and reserve four bytes for the two coordinates of each endpoint. Each measure thus uses 16 bytes per trip, or 48 bytes for three dedicated records.
+
+\sub{One shared landmark code.} We store 12 minimum distances and four endpoint coordinates once for all three measures. Hausdorff ignores the endpoint bytes, while DTW and Fr\'echet take the maximum of the landmark and endpoint scores. The latter two measures therefore induce the same candidate ordering in the shared landmark variant, although their true neighbors can differ. Each of the three training fits contributes its first 12 pivots as a candidate set. We select one set per collection by mean recall@10 over the three measures, using 1,000 validation queries against the first 7,000 trips and excluding self. The table gives validation scores (\%) and the selected source.
+
+\tab{lrrrl}
+Collection & Hausdorff pivots & DTW pivots & Fr\'echet pivots & Selected\\\midrule
+\quiltrows evidence/r4_landmark_selection.tex
+\finish
+
+\sub{Scalar quantization.} For each field we initialize 256 centers at equally spaced empirical quantiles including both extremes, then run up to 50 one-dimensional Lloyd iterations on the 6,000 training rows. We retain empty centers, store the final sorted centers in FP32 and resolve an equal-distance assignment toward the lower code. Query features remain uncompressed. At 10K, each shared method stores 160,000 code bytes. Shared landmarks add 16,384 codebook bytes and 96 pivot bytes, whereas shared PQ adds 131,072 codebook bytes. These are equal code budgets, not equal total memory or supervision.
+
+\sub{Held-out ranking.} We reproduced all 27,000 ordered top-ten lists and per-query scores of the 32-landmark adapter before comparing the compact variants. Each row reports recall@10 by measure, the mean over these three measures only, and mean coverage of the true ten at depths 50 and 250 (\%). Shared TrajMIQ uses the same plain code as Table 4, refit with seed 2021. The fourth measure, ERP, remains available from this code but is excluded from all means here.
+
+\begingroup\setlength{\tabcolsep}{3pt}
+\tab{llrrrrrr}
+Collection & Method & Hausdorff & DTW & Fr\'echet & Mean & Top 50 & Top 250\\\midrule
+\quiltrows evidence/r4_landmark_detail.tex
+\finish\endgroup
+
+Across these three measures, the shared landmark code leads TrajMIQ in mean scan recall by 0.13 points on Porto, 6.38 on T-Drive and 11.53 on GeoLife. At depth 250 the order reverses on each collection: TrajMIQ's higher DTW coverage offsets its lower coverage on the other two measures.

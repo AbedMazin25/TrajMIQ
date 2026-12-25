@@ -1,0 +1,81 @@
+\newpage
+\section{Giving each dedicated code only active coordinates}
+In the original four-byte Hausdorff code, one byte represents the last 32 coordinates, all of which are zero. Dropping masked coordinates, as in Table 4, raises Porto Hausdorff recall from 35.16\% to 41.16\%.
+
+We keep the encoder and shared codes of Appendix O but pack the dedicated codes using only the 80, 127, 120 and 128 active coordinates for Hausdorff, DTW, Fr\'echet and ERP, respectively. We form $b/4$ groups per measure for a total budget of $b$ bytes, keeping group widths within one coordinate of each other. Only OPQ pads shorter groups with one zero before rotation. Every byte uses multiple centroids.
+
+The Full column retains the zeros as in Appendices K and O. To compute the gap in points, we subtract packed from shared mean scan recall. We form pointwise intervals from 10,000 paired bootstrap draws of 3,000 IDs, keeping all four measures together. Coverage is the percentage of true top-ten neighbors among the first 50 or 250 compressed results.
+
+\begingroup\setlength{\tabcolsep}{3pt}
+\tab{lrlrrrrrrr}
+& & & \multicolumn{3}{c}{Scan recall (\%)} & \multicolumn{2}{c}{Shared gain} & \multicolumn{2}{c}{Packed coverage}\\
+\cmidrule(lr){4-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}
+Collection & Bytes & Four & Full & Packed & Shared & Gap & 95\% interval & Top 50 & Top 250\\\midrule
+\quiltrows evidence/r3_active_pairs.tex
+\finish
+\endgroup
+
+\textbf{At 16 bytes.} We report scan recall@10 (\%) by measure, mean coverage and total index size in MiB, including codes, FP32 centroids and rotations. Dedicated codes give higher ERP recall on T-Drive and GeoLife.
+
+\begingroup\setlength{\tabcolsep}{3pt}
+\tab{llrrrrrrr}
+Collection & Layout & Hausdorff & DTW & Fr\'echet & ERP & Top 50 & Top 250 & MiB\\\midrule
+\quiltrows evidence/r3_active_detail.tex
+\finish
+\endgroup
+
+\newpage
+\section{Code allocation and the cost of fetching trips at one million}
+\sub{One 16-byte code or four 4-byte codes?} We use the same 200 Porto-1M queries, four-layer checkpoints and ground truth as Appendix Q. Joint uses the shared encoder's weighted features, whereas Specialists uses one trained encoder per measure. Dedicated codes retain 64, 127, 128 and 128 coordinates in table order. Only DTW needs OPQ padding because its groups have widths 32, 32, 32 and 31 but the rotation takes 128 inputs. We fit codebooks and rotations on the first 50,000 vectors only, keeping the original Faiss clustering default for the shared fit and using seed 2021 for four-byte fits.
+
+For each query, we run all five layouts with and without refinement in random order. Every call encodes raw points in RAM and uses the same single-threaded scan routine. It reads only the requested index: four bytes per trip for a dedicated code versus sixteen for the shared code. The two passes give 16,000 timed requests, not 16,000 distinct queries. The shared code digest and returned top tens match Appendix Q, but Appendix AF reports two latencies because we timed the runs separately.
+
+\begingroup\setlength{\tabcolsep}{2.3pt}
+\tab{llrrrrrrr}
+Layout & Request & Hausdorff & DTW & Fr\'echet & ERP & Mean & ms & Shared gain [95\%]\\\midrule
+\quiltrows evidence/r3_pairs.tex
+\finish
+\endgroup
+
+\sub{Comparing recall.} We report recall@10 as a percentage and subtract each row from shared PQ in the same mode to obtain the gap in points. We average the four measures per trip and resample 200 IDs jointly across methods and modes 10,000 times (seed 2021). The pointwise percentile intervals condition on the fits. Both passes gave identical rankings. Each refined call evaluated 250 distinct non-self candidates in binary64. Recall against the cached top ten equaled shortlist coverage, but the cache uses FP32 distances, so this differs from the binary64 exactness test in Appendix R.
+
+\sub{What if coordinates do not fit in RAM?} We separately replayed the first 25 shuffled queries per measure from the first pass in Appendix Q. For each of five index types we held the recorded 250 candidates fixed and randomized the order of RAM and NVMe reads. Total time includes only fetching coordinates, computing exact distances and selecting ten IDs. The last column counts aligned bytes returned per request, not internal device traffic.
+
+\tab{lrrrrr}
+& \multicolumn{2}{c}{Warm RAM (ms)} & \multicolumn{2}{c}{Direct NVMe (ms)} & Read per request\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Index & Fetch & Total & Fetch & Total & MiB\\\midrule
+\quiltrows evidence/r3_storage.tex
+\finish
+
+We stored 798,931,440 bytes of FP64 coordinates in trip order with 1,552 bytes of final padding. Including 7.63 MiB of offsets in RAM but excluding model weights and buffers gives 23.01 MiB for the shared index versus 69.16 MiB for four 16-byte PQ indices. We read warm copies of the selected rows in RAM and issued one synchronous, 4 KiB-aligned \texttt{O\_DIRECT} read per candidate on NVMe with ext4. All 500 pairs yielded bit-identical coordinates and distances and reproduced the recorded top tens. We did not batch or overlap reads, and device caching and load were uncontrolled.
+
+\input{appendix_operating_points}
+\input{appendix_latency_budget}
+\newpage
+\section{Ranking candidates with LB-TrajRep landmarks}
+We compare the three-measure adapter (LB) with the shared PQ16 refit in Table 4. Both use the same 3,000 queries, 10K gallery, self-exclusion, cached distances and ID tie rule. We match the ranking task, not storage or label budgets. Entries give the percentage of true top-ten neighbors at each depth. Shared uses compressed codes, unlike the FP32 results in Table 3.
+
+\tab{llrrrrrr}
+& & \multicolumn{2}{c}{Top 10} & \multicolumn{2}{c}{Top 50} & \multicolumn{2}{c}{Top 250}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}
+Collection & Measure & LB & Shared & LB & Shared & LB & Shared\\\midrule
+\quiltrows evidence/r3_landmarks.tex
+\finish
+
+Across these three collections the adapter leads on Hausdorff and discrete Fr\'echet, while shared PQ leads on DTW at every depth. A minimum distance records the closest approach to a landmark, not repeated visits or accumulated alignment cost.
+
+\sub{Adaptation.} The LB-TrajRep driver imports \texttt{tools/landmark\_embedding.py}, missing from revision \texttt{adda27cf801ce3be87dc220490b0deec01231972}. We use the authors' point-hard greedy selector, pivot and endpoint scores, and their CPU minimum-distance helper with zero additive epsilon. We evaluate ranking, not the full upstream program or certified pruning.
+
+For each collection and measure, the selector sees only the first 6,000 trips and their training distance matrix. With seed 666, the pool includes both endpoints and up to 16 sampled points per trip. The selector uses 512 anchors, five pairs per anchor from 50 neighbors, 512 candidates per step and the released unnormalized separation objective. We check features and scores directly on sampled trips.
+
+For each trip we use every observed point to compute and store 32 FP32 minimum distances to the chosen landmarks. PIVOT scores a pair by the largest absolute difference between corresponding distances, while PSE takes the maximum of this score and the two endpoint distances. The adapter widens endpoint coordinates from FP32 to FP64 and stores them separately at a cost of 32 bytes per trip. Each fitted landmark set adds 256 bytes. The shared index uses one 128 KiB codebook collection for all four measures.
+
+\sub{Adapter costs.} Select and Encode give seconds for landmark fitting and database encoding, excluding training matrix construction. For this adapter only, we report the mean and 95th percentile time in milliseconds to embed and rank one raw query on one CPU thread, measured over the last 200 queries. Unlike top-50 coverage above, recall@50 compares two sets of 50 IDs.
+
+\begingroup\setlength{\tabcolsep}{3pt}
+\tab{lllrrrrrr}
+Collection & Measure & Score & Bytes & Recall@50 (\%) & Select & Encode & Mean & 95th\\\midrule
+\quiltrows evidence/r3_landmark_cost.tex
+\finish
+\endgroup

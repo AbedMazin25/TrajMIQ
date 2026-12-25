@@ -1,0 +1,74 @@
+\newpage
+\subsection*{When DTW and Fr\'echet disagree}
+The two shared codes differ in how they rank candidates. In the 16-byte landmark adapter above, DTW and discrete Fr\'echet use the same pivot distances and endpoint rule. They therefore return the same ordered shortlist, although reranking it with the original measures can give different answers. TrajMIQ scores the same code differently for each measure. We ask whether this distinction matters more when the two measures disagree about the true top ten.
+
+\sub{A limit on a common ranking.} Let $D$ and $F$ be the two true top-ten sets for a query, let $r=|D\cap F|$ and let $S$ be any single list of ten distinct IDs. Each ID in $S$ counts at most once unless it belongs to both true sets, so
+\[
+ \frac{|S\cap D|+|S\cap F|}{20}
+ =\frac{|S\cap(D\cup F)|+|S\cap D\cap F|}{20}
+ \leq \frac{10+r}{20}.
+\]
+For example, when the sets are disjoint, a common list can recover at most half of the true neighbors on average. This restriction concerns a single ordering at depth ten, not all landmark methods or all shared codes. A list of 20 can already contain the union, so the inequality alone cannot explain differences at larger depths.
+
+\sub{Measuring disagreement.} We group held-out queries by $r$ using the benchmark distance matrices and the same self-exclusion and ID tie rules as above. We use all 3,000 queries on each 10K collection and all 200 on Porto-1M. Group membership uses ground truth for analysis only; it is not an input to the search. Scores average DTW and Fr\'echet equally for each trip. The first pair gives recall at ten and the second gives coverage of the true ten among 250 candidates, both in percent. The final columns show TrajMIQ minus shared landmarks at 250, in points, with pointwise 95\% percentile intervals from 10,000 paired resamples of query IDs within each group.
+
+\begingroup\setlength{\tabcolsep}{2.7pt}
+\tab{llrrrrrrr}
+& & & \multicolumn{2}{c}{Top 10} & \multicolumn{2}{c}{Top 250} & \multicolumn{2}{c}{Coverage difference}\\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+Collection & $r$ & Queries & TrajMIQ & Landmarks & TrajMIQ & Landmarks & Gap & 95\% interval\\\midrule
+\quiltrows evidence/r5_disagreement.tex
+\finish\endgroup
+
+\sub{What the comparison shows.} On each 10K collection, TrajMIQ's largest advantage in mean coverage occurs when at most two neighbors coincide. The gain at depth 250 is 12.04 points on Porto, 11.19 on T-Drive and 6.47 on GeoLife. At depth ten, even within that group, only Porto favors TrajMIQ. The seven T-Drive queries with the most overlap all attain full coverage with both methods; the zero-width empirical interval is not evidence of equivalence.
+
+On Porto-1M, by contrast, the shared landmark adapter leads four-layer TrajMIQ at both depths in all four groups. Trip lengths, model configurations and training samples also differ, so we cannot attribute the contrast to size alone. Since overlap is unknown at query time, it cannot guide index selection.
+
+\newpage
+\subsection*{A shared landmark code for Porto-1M}
+We compare two 16-byte codes: the shared landmark adapter and four-layer TrajMIQ. We evaluate only Hausdorff, DTW and discrete Fr\'echet, excluding ERP. OPQ4 retains the four bytes per measure of Appendix Y. Its three arrays cost 12 bytes per trip, not a 16-byte allocation optimized for three measures.
+
+\sub{Training and selection.} We reuse the point-hard selector and scalar quantizer described above, fitting on the first 50,000 trips. The selector reads only the rows of 512 training anchors, so we compute those rows against the training set instead of materializing its square distance matrix. Each measure uses 25.6 million training entries, including the diagonal removed before sampling. We take the first twelve greedy steps for each measure and retain the same four endpoint fields as at 10K.
+
+We draw 64 queries without replacement from IDs 50000--50999 (seed 2021). They search the first 999,800 trips, excluding themselves and all 200 test IDs. The last column gives mean validation recall@10 (\%) over the three measures. We select the Fr\'echet pivot set once, not a different set for each test measure.
+
+\tab{lrrrrrr}
+Pivot source & Train labels & Val. labels & Selection & Build & Validation & Recall\\\midrule
+\quiltrows evidence/r5_fitting.tex
+\finish
+
+Times are seconds. The two label columns use 12 CPU threads; the remaining stages use one. The point pool takes 0.55 seconds to build once. Rebuilding the selected index on one million trips takes 0.88 seconds for features, 0.54 for codebook fitting and 0.84 for packing, excluding label generation, selection and validation. The 16 million code bytes require another 16,384 bytes of centroids and 96 bytes of pivots, compared with 131,072 centroid bytes for shared PQ. These figures exclude model weights, data loading and temporary buffers.
+
+\sub{Matched raw requests.} At depth zero we return ten scan results directly. Otherwise we rerank the stated number of candidates in binary64. Scores are recall@10 (\%). Times are milliseconds; Encode includes input preparation, and Mean and 95th refer to the complete request. The RAM panel uses 200 trips per measure and the direct NVMe panel the same 25-trip sample as Appendix Y, so compare methods within each panel.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{llrrrrrrrr}
+Data & Index & Depth & Hausdorff & DTW & Fr\'echet & Mean & Encode & Mean ms & 95th\\\midrule
+\quiltrows evidence/r5_fixed.tex
+\finish\endgroup
+
+In RAM at depth 250, the landmark adapter has the highest recall on each of the three measures. Query features take about 0.03 ms for the adapter and about 10 ms for the four-layer encoder including preparation. Excluding ERP raises TrajMIQ's mean to 89.37\% from the four-measure 87.01\% in Appendix AF.
+
+\newpage
+\subsection*{Choosing how many trips to refine on Porto-1M}
+For the same three measures, each request starts with a raw trip and includes encoding, lookup, scan, selection and optional refinement. After warmup we randomize methods, measures and depths within each query in one pass. One CPU thread computes scores and distances; eight workers handle direct reads as in Appendix Y. The process retains the raw reference arrays, so this is not an isolated memory measurement. Independent scalar decoding and sorting reproduced all 6,600 landmark lists. RAM and NVMe gave identical distances and answers on the storage sample.
+
+\textbf{Observed grid.} We report recall@10 (\%) and whole-request mean and 95th-percentile latency (ms).
+
+\begingroup\setlength{\tabcolsep}{2.7pt}
+\tab{lrrrrrrrrrr}
+& & \multicolumn{3}{c}{Landmarks} & \multicolumn{3}{c}{TrajMIQ} & \multicolumn{3}{c}{OPQ4}\\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(lr){9-11}
+Data & Depth & Recall & Mean & 95th & Recall & Mean & 95th & Recall & Mean & 95th\\\midrule
+\quiltrows evidence/r5_grid.tex
+\finish\endgroup
+
+\textbf{Validation choices.} We maximize mean validation recall subject to each mean latency target, preferring shorter lists on ties. We freeze one depth across measures per method and medium, using 64 validation trips for RAM and the first 25 for NVMe. A dash means no depth qualified; a star marks a test mean above target. We report test recall (\%) and latency (ms).
+
+\begingroup\setlength{\tabcolsep}{2.4pt}
+\tab{lrrrrrrrrrr}
+& & \multicolumn{3}{c}{Landmarks} & \multicolumn{3}{c}{TrajMIQ} & \multicolumn{3}{c}{OPQ4}\\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(lr){9-11}
+Data & Target & Depth & Recall & Mean & Depth & Recall & Mean & Depth & Recall & Mean\\\midrule
+\quiltrows evidence/r5_policies.tex
+\finish\endgroup

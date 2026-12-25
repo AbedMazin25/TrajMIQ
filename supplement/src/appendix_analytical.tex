@@ -1,0 +1,119 @@
+\clearpage
+\section{Rescoring and extending a shared landmark code}
+Deng et al. describe how to reuse pivot features across measures (p. 5, Table 2 and Eq. 10 of the inspected LB-TrajRep release) and suggest hybrid representations in Section 6. We adapt their features for ranking under a fixed code budget. Since the maximum rule in Appendix Z gives DTW and discrete Fr\'echet the same ranking, we ask whether to change the score alone or give some of the 16 bytes to learned features.
+
+\sub{Rescoring the same bytes.} The shared adaptation of LB-TrajRep (L16) stores twelve minimum distances to point pivots and four endpoint coordinates. Let $d_j$ be the absolute difference between the query minimum and its decoded counterpart at pivot $j$, and let $s,e$ be the Euclidean discrepancies at the two endpoints. The original score $L$ is the largest $d_j$, also including $s,e$ in the maximum for DTW and Fr\'echet. With $p$ retained pivots, the alternative score is
+\[
+ P=\frac{1}{p}\sum_{j=1}^{p}d_j^2,\qquad A=(1-\theta)L^2+\theta(P+\beta E^2),\qquad
+ E=0,\ (s+e)/2,\ \max(s,e)
+\]
+for Hausdorff, DTW and Fr\'echet, respectively. We try $(\theta,\beta)=(0,0)$, then $\theta=1/2,1$ for each $\beta=0,1/4,1,4$. For direct DTW retrieval, all four collections select $(1,1/4)$.
+
+\sub{Trading pivots for learned features.} Plain PQ stores all sixteen learned blocks. Fusion keeps the first eight pivots, four endpoint bytes and the PQ bytes for $B_2,B_8,B_9,B_{14}$. A second layout keeps only the first four pivots and adds $B_4,B_6,B_{11},B_{15}$. Let $Q$ sum the weighted squared lookup distances of the retained blocks. We compare $F_0=L^2+\lambda Q$ with $F=A+\lambda Q$, where $F$ inherits $(\theta,\beta)$ from L16 rescoring for the same measure and objective. For each layout and measure, we take the median ratio of the 250th smallest $L^2$ to the 250th smallest $Q$ across validation queries with both positive. We multiply this ratio by $0,10^{-3},10^{-2},\ldots,10^3$ to obtain the candidate weights, then also try $Q$ alone.
+
+\sub{Selection.} We optimize direct recall at ten and coverage of the true ten at depth 250 separately. Within each layout we maximize validation hits per measure, then choose one fusion layout by total hits. Ties favor the other objective, then the earlier grid entry or fewer PQ bytes. For $F$, only T-Drive at 250 selects eight PQ bytes. For $F_0$, Porto-10K at 250 does too. Validation uses 1,000 queries against 7,000 trips at 10K and 64 against 999,800 at 1M. We reuse the 3,000 and 200 benchmark queries against their full collections, excluding self and breaking ties by smaller ID.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{llrrrrrrr}
+Depth & Collection & Plain PQ & L16 & $A$ & $F_0$ & $F$ & $A-\mathrm{L16}$ [95\%] & $F-A$ [95\%]\\\midrule
+10 & Porto-10K & 50.46 & 50.60 & 53.22 & 51.52 & 53.93 & $2.62\ [2.42,2.84]$ & $0.71\ [0.42,0.99]$\\
+& T-Drive & 40.19 & 46.57 & 47.59 & 44.92 & 45.98 & $1.02\ [0.90,1.14]$ & $-1.61\ [-1.80,-1.40]$\\
+& GeoLife & 56.95 & 68.48 & 70.01 & 68.05 & 69.30 & $1.53\ [1.34,1.71]$ & $-0.71\ [-0.92,-0.49]$\\
+& Porto-1M & 36.13 & 44.00 & 45.70 & 43.32 & 44.98 & $1.70\ [0.97,2.45]$ & $-0.72\ [-1.88,0.43]$\\\midrule
+250 & Porto-10K & 98.67 & 95.21 & 97.58 & 97.46 & 98.43 & $2.37\ [2.20,2.55]$ & $0.85\ [0.74,0.96]$\\
+& T-Drive & 95.65 & 91.22 & 94.12 & 93.86 & 95.50 & $2.90\ [2.73,3.08]$ & $1.38\ [1.14,1.61]$\\
+& GeoLife & 99.08 & 97.75 & 98.62 & 98.34 & 98.79 & $0.87\ [0.75,1.00]$ & $0.17\ [0.07,0.28]$\\
+& Porto-1M & 89.37 & 93.97 & 95.37 & 94.22 & 95.57 & $1.40\ [0.78,2.10]$ & $0.20\ [-0.22,0.65]$\\
+\finish\endgroup
+
+Means (\%) weight all three measures equally. Differences in points use unrounded means. Pointwise 95\% percentile intervals use 10,000 paired resamples of benchmark query IDs, grouping all measures per trip and holding the models and policies fixed.
+
+Rescoring improves both means on every collection. Relative to rescoring, fusion improves direct DTW recall by 4.87, 1.93, 0.77 and 2.55 points in table order, but lowers Hausdorff and Fr\'echet recall throughout. Only Porto-10K gains on average at ten. At 250, fusion improves the mean on all four collections but still trails plain PQ on each 10K collection.
+
+\clearpage
+\sub{The cost of fusion on Porto-1M.} Fusion gains 12 hits out of 6,000 at depth 250 over rescored L16. It reads one record per trip but still runs the neural encoder. Could we spend that time refining more candidates instead?
+
+We replayed all three measures on the same 200 queries in warm RAM on one CPU thread. We randomly interleaved six configurations in each of two passes. Times (ms) cover raw query preparation, encoding, scan, selection, binary64 refinement and top-ten output. We report recall after refinement (\%) and keep the score chosen at 250 for the deeper lists.
+
+\tab{lrrrrr}
+Record & Candidates & Recall & Mean encoding & Mean total & 95th total\\\midrule
+Plain PQ & 250 & 89.37 & 10.06 & 17.54 & 23.78\\
+L16 & 250 & 93.97 & 0.03 & 11.69 & 14.11\\
+Rescored L16 & 250 & 95.37 & 0.03 & 11.74 & 14.20\\
+Fusion $F$ & 250 & 95.57 & 10.15 & 22.85 & 28.81\\
+Rescored L16 & 500 & 97.47 & 0.03 & 13.09 & 16.99\\
+Rescored L16 & 1,000 & 98.78 & 0.03 & 15.82 & 22.60\\
+\finish
+
+Rescored L16 at 500 finds more neighbors in less time than fusion at 250 but reads twice as many trips. Both landmark rules use the general scorer rather than the specialized routine in Appendix Z.
+
+\sub{Adding information for ERP.} Pivot minima do not change when we repeat a vertex, although ERP can charge for each repetition. For the training gap $g$, let $a_i=x_i-g$ at every raw vertex. We consider the count $n$ and the following summaries, where $u\wedge v=u_xv_y-u_yv_x$:
+\[
+ M=\sum_i\norm{a_i}_2,\qquad V=\sum_i a_i,\qquad J=\sum_{i<j} a_i\wedge a_j,\qquad O=\frac{2J}{3M}\quad(M>0).
+\]
+Set $O=0$ at zero mass. The running sum of preceding vectors gives $J$ in one pass. We retain four endpoint bytes and compare twelve pivots alone with eleven plus $M$, ten plus $(M,n)$, and eight plus $(M,V_x,V_y,O)$. We reuse the leading pivots and fit each new scalar codebook on the first 50,000 trips by 25 Lloyd iterations from interior quantiles. For $O$ we mirror 127 fitted positive magnitudes and include two zero entries. Queries use the features without byte quantization.
+
+\sub{What order adds.} Reversal negates $J$ by exchanging the order of every pair. For the closed trip with centered vertices $((1,1),(1,0),(0,1),(1,1))$, the endpoint terms cancel, leaving $J=1$. Its reversal has $J=-1$ but identical endpoints, point-pivot minima, $n$, $M$ and $V$. Any score using only those identical fields ties the records for a fixed query. Here $O$ separates them before quantization, though $O$ can vanish on other loops.
+
+\sub{Stability before quantization.} In real arithmetic, insert zero vectors at the gaps of an ERP alignment. This leaves $M,V,J$ unchanged. Replace one aligned vector at a time, writing $\delta$ for the Euclidean cost of the replacement. Label the two masses $M\ge M'$. Then $|M-M'|\le\delta$, and bilinearity gives $|J-J'|\le\delta M$ since the other vectors have total norm at most $M$. Also $|J'|\le (M')^2/2$. If $M'>0$,
+\[
+ |O-O'|\le\frac23\left(\frac{|J-J'|}{M}+\frac{|J'|\,|M-M'|}{MM'}\right)\le\frac23(\delta+\delta/2)=\delta.
+\]
+If $M'=0$, then $|O|\le M/3\le\delta/3$. Summing along an optimal alignment gives $|O(X)-O(Y)|\le\mathrm{ERP}(X,Y)$, so the two directions above have positive ERP. The bound does not cover the numerical cutoff ($O=0$ for $M\le10^{-12}$), decoded bytes or the combined score. Similarly, capping a pivot minimum at the pivot's distance to $g$ amounts to adding $g$ to the set of vertices. Any ERP alignment then matches every vertex to an element of the other augmented set at cost at most the alignment cost. The absolute difference of capped minima is therefore at most ERP before quantization.
+
+\clearpage
+\sub{Four measures on Porto-1M.} We reuse the 64 validation and 200 test queries, computing ERP validation neighbors in binary64 against the first 999,800 trips. For each objective, we tune scores by measure as before, then select one shared layout by the four-measure validation mean. The first listed layout wins a tie.
+
+\sub{Components.} Let $U$ list squared discrepancies in the added fields, e.g., $((\Delta M)^2,\norm{\Delta V}_2^2,(\Delta O)^2)$ for eight pivots. For ERP, $E=(s+e)/2$. We either include both endpoints in $L$ as for DTW, or cap the query and decoded minima at $\norm{z_j-g}_2$ for each pivot $z_j$ before differencing. The capped version uses these differences in $P$ and $L$ and omits endpoints from $L$.
+
+For each component $X$, take its median over the validation gallery for each of the first 32 validation queries. Divide $X$ by the median of those values above $10^{-12}$, or by one if none qualify. Denote the result by $\widetilde X$. Unlike the three-measure comparison, we now rank by
+\[
+ (1-\theta)\widetilde{L^2}+\theta\widetilde P+b\widetilde{E^2}+w^\top\widetilde U .
+\]
+
+\sub{Candidate scores.} Hausdorff uses $\theta=0,1/2,1$ with $b=0$ and $w=0$. DTW and Fr\'echet use $b=\theta\beta$ and the nine original pairs $(\theta,\beta)$ at $w=0$. We then try $(0,0),(.5,.25),(1,.25),(1,1)$, each with the nonzero weights below in lexicographic order.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{lll}
+Added fields & Weights $w$ for DTW and Fr\'echet & Weights $w$ for ERP\\\midrule
+$M$ & $\{.05,.25,1,4\}$ & $\{.1,.5,1,2,4,10,25\}$\\
+$M,n$ & $\{0,.1,.5,2\}^2$ & $\{0,.25,1,4,16\}\times\{0,.25,1,4\}$\\
+$M,V,O$ & $\{0,.25,1\}^2\times\{0,.1,.5\}$ & $\{.25,1,4,16\}\times\{0,.5,2,8\}\times\{0,.25,1\}$\\
+\finish\endgroup
+
+ERP uses pairs $(\theta,b)$. With twelve pivots we try $(0,0),(.5,0),(1,0),(1,.25),(1,1)$ capped, then replace $(.5,0)$ by $(.5,.25)$ for the uncapped list. With extra fields we try $(1,0),(1,.25)$ capped and $(1,.25),(.5,.25)$ uncapped, each at $w=0$ then with the nonzero vectors above in lexicographic order. Finally we score only the extra fields with the corresponding prefix of $(1,1,.25)$.
+
+\sub{Results.} Each panel gives the validation mean followed by the four test scores and their mean (\%). Bold marks the validation choice. The plain PQ reference uses saved query vectors here, rather than the fresh encodings used for the timing comparison.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{lrrrrrrrrrrrr}
+& \multicolumn{6}{c}{Direct recall at ten} & \multicolumn{6}{c}{Coverage at depth 250}\\
+\cmidrule(lr){2-7}\cmidrule(l){8-13}
+Pivots and extras & Val. & H & DTW & Fr. & ERP & Mean & Val. & H & DTW & Fr. & ERP & Mean\\\midrule
+12 & 39.73 & 40.25 & 44.60 & 52.35 & 10.80 & 37.0000 & 89.02 & 94.50 & 95.30 & 96.50 & 62.80 & 87.2750\\
+11 + $M$ & 44.57 & 40.20 & 43.35 & 52.35 & 29.20 & 41.2750 & 95.86 & 94.35 & 95.65 & 96.45 & 87.60 & 93.5125\\
+10 + $M,n$ & \textbf{46.13} & 40.15 & 43.10 & 51.20 & 35.85 & \textbf{42.5750} & 96.64 & 94.00 & 95.20 & 96.40 & 89.35 & 93.7375\\
+8 + $M,V,O$ & 45.51 & 37.60 & 42.60 & 48.45 & 42.85 & 42.8750 & \textbf{97.38} & 93.55 & 94.80 & 96.40 & 93.20 & \textbf{94.4875}\\
+Plain PQ & --- & 34.05 & 33.95 & 40.35 & 21.75 & 32.5250 & --- & 90.65 & 83.50 & 94.00 & 79.95 & 87.0250\\
+\finish\endgroup
+
+Validation selects ten pivots with mass and count for direct recall, even though the eight-pivot record scores slightly higher on test. At 250, the selected eight-pivot record raises ERP coverage from 62.80\% to 93.20\% relative to twelve pivots, while losing 0.95 points on Hausdorff. The layouts change several fields together, so the comparison does not isolate the effect of $O$. Only aggregate scores are available for this panel, not paired query intervals.
+
+\clearpage
+\sub{Do the same tradeoffs appear on the smaller collections?} We keep the 16-byte budget and the four layouts above, but fit scalar centers to the 6,000 training trips in each collection. We retain the pivot source chosen in Appendix Z. For this four-measure comparison, we take every fourth validation query starting at ID 6000, giving 250 queries against 7,000 trips. We choose scores separately for each measure and objective and select a single layout for all four measures under each objective. Each test uses 3,000 queries against all 10,000 trips, with the query itself excluded.
+
+Each entry gives mean direct recall@10 followed by coverage at 250 (\%). The two values can use different scoring coefficients. The last column uses the full six-layer encoder with the shared PQ16 refit of Table 4.
+
+\begingroup\setlength{\tabcolsep}{3pt}
+\tab{lrrrrr}
+Collection & 12 pivots & 11 + $M$ & 10 + $M,n$ & 8 + $M,V,O$ & TrajMIQ\\\midrule
+\quiltrows evidence/serving_land10k.tex
+\finish\endgroup
+
+Direct recall favors eleven pivots with mass on Porto and ten pivots with mass and count on T-Drive and GeoLife under validation selection. The corresponding test scores show why a compact analytical alternative matters even for long trajectories: on GeoLife it retrieves 66.28\% of the true neighbors before refinement, compared with 52.84\% for shared PQ.
+
+For coverage at 250, all three validation sets favor eight pivots with mass, vector sum and orientation. Shared PQ then leads by 1.37 points on Porto and 2.47 on T-Drive, while the GeoLife difference is only 0.03 points. This near equality in the average does not mean the methods find the same trips. For instance, on GeoLife the eight-pivot code has higher ERP coverage (98.09\% versus 96.87\%), whereas shared PQ has higher DTW coverage (97.92\% versus 96.10\%).
+
+\sub{What comes from the choice of score?} At depth 250, replacing the shared maximum rule by measure-specific scores raises the three-measure mean from 95.21\% to 97.58\% on Porto, from 91.22\% to 94.12\% on T-Drive and from 97.75\% to 98.62\% on GeoLife. These are the three-measure results at the start of this appendix. They isolate rescoring on exactly the same bytes, whereas the four-measure table above also changes what each record contains.
+
+\sub{What comes from the precision of the fields?} On the original 200 Porto-1M queries, retaining the twelve minima and four endpoints as floats instead of byte indices gives 94.90, 91.25 and 96.95\% coverage for Hausdorff, DTW and Fr\'echet under the original maximum rule. Using the corresponding three-measure rescoring coefficients gives 94.80, 95.45 and 96.95\%. Most of the improvement in the mean thus comes from DTW even before scalar quantization. The float representation requires 64 rather than 16 bytes per trip and is a diagnostic, not a matched storage comparison.

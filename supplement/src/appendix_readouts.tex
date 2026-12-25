@@ -1,0 +1,34 @@
+\newpage
+\subsection*{GeoLife: replacing the geometric head}
+The mixing variants retain the geometric head. Here we replace it with a multilayer perceptron (MLP). All GeoLife runs fine-tune the same six-layer backbone pretrained with TrajMIQ (seed 2021, epoch 10) for 36 ranking epochs. TrajMIQ retains its pretrained head, whereas the two MLPs start from identical new weights. We therefore compare readouts and their initializations together, not independently pretrained models.
+
+The MLP takes mean set features, both parities of the mean sequence features and global tokens (trip, endpoints and statistics), and 19 coordinate-derived scalars including raw extrema, count and arc length. It maps 2,195 inputs through hidden layers of width 80 and 256 with layer normalization and GELU to 128 outputs without final bias. Excluding the backbone and gates, the MLP has 229,856 parameters and the geometric head has 229,901.
+
+Both MLPs mix inputs freely, learn positive scoring weights and store one 16-byte code. One retains TrajMIQ's masks, while the other uses every channel for every measure.
+
+\textbf{Test recall by validation rule.} We average recall (\%) over four measures and 3,000 queries. The Refined column reports top-250 coverage.
+
+\tab{llrlrrr}
+Selection & Readout & Epoch & Weights & FP32 & PQ16 & Refined\\\midrule
+\quiltrows evidence/readout_scores.tex
+\finish
+
+\textbf{PQ16 selection and scoring.} TrajMIQ has higher recall on all four measures, with the smallest gap to the masked MLP on ERP.
+
+\tab{lrrrrr}
+Readout & Hausdorff & DTW & Fr\'echet & ERP & Mean\\\midrule
+\quiltrows evidence/readout_metrics.tex
+\finish
+
+\sub{Paired differences.} We subtract each MLP's recall from TrajMIQ's and report the difference in percentage points. The pointwise intervals use the same paired query bootstrap as above and apply only to this seed.
+
+\tab{llrrrr}
+& & \multicolumn{2}{c}{Versus masked MLP} & \multicolumn{2}{c}{Versus unmasked MLP}\\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Selection & Test & Gap & 95\% interval & Gap & 95\% interval\\\midrule
+\quiltrows evidence/readout_gaps.tex
+\finish
+
+In the 2021 run, selecting for refinement gives the unmasked MLP a small lead whose interval includes zero.
+
+\textbf{Repeating the masked comparison.} We matched the pretrained backbone within each of seeds 2021, 2022 and 2023. With PQ selection, TrajMIQ averaged 54.92\% versus 46.51\% for the masked MLP. The scan gains were 9.62, 8.01 and 7.59 points (mean 8.41, sample SD 1.07). At depth 250 the mean gain fell to 0.16 points. ERP favored the masked MLP by 2.15 points in the third run.

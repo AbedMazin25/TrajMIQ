@@ -1,0 +1,126 @@
+\clearpage
+\section{Earlier operating points and sensitivity to missing observations}
+\sub{Four-layer indices on the original 200 Porto-1M queries.} The first panel compares 16 bytes in total across measures. The second allows a separate 16-byte code or graph per measure. Both panels report the percentage of true top-ten neighbors found directly, among 50 candidates, and after refining 250. The next four columns give the refined results by measure. Each request starts from a raw query. Request times are in milliseconds; storage in MiB excludes models and working buffers. The first panel follows Appendix Y, the second Appendix Q. These are separate timing runs, which explains the two latency estimates for shared PQ.
+
+\begingroup\setlength{\tabcolsep}{1.2pt}\footnotesize
+\noindent\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrrrrr@{}}\toprule
+& \multicolumn{3}{c}{Top ten recovered (\%)} & \multicolumn{4}{c}{After 250 comparisons (\%)} & \multicolumn{2}{c}{Time (ms)} & \multicolumn{2}{c}{Storage (MiB)}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-8}\cmidrule(lr){9-10}\cmidrule(l){11-12}
+Method & Scan & Top 50 & Refined & Haus. & DTW & Fr\'echet & ERP & Mean & 95th & Index & With trips\\\midrule
+\multicolumn{12}{@{}l}{\emph{One 16-byte code or four 4-byte codes. Joint uses the same encoder as Shared PQ.}}\\
+\quiltrows evidence/r3_equal.tex
+\midrule
+\multicolumn{12}{@{}l}{\emph{Four 16-byte codes or four graphs. Shared codes remain at 16 bytes total.}}\\
+\quiltrows evidence/main_request_rows.tex
+\bottomrule\end{tabular*}\par\endgroup
+
+\sub{How the original comparison relates to the rebuilt indices.} Appendix H preserves an earlier evaluation from stored queries, with 86.86\% for shared PQ and 85.36\% for dedicated PQ at 250. For the four-layer comparison in Section 6.5 we use the raw requests above throughout. The six-layer measurements in Table 5 use a different model and sample.
+
+\sub{Before matching the screens.} The following panel reproduces the earlier 1,000-query RAM comparison in Appendix AD. Both students screen database entries before reading residuals, whereas the landmark routine computes its full score on every entry. Mean recall is over all four measures. ERP is shown separately. Times are milliseconds.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{lrrrrrrrr}
+& \multicolumn{4}{c}{250 candidates} & \multicolumn{4}{c}{500 candidates}\\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+Index & Recall & ERP & Mean & 95th & Recall & ERP & Mean & 95th\\\midrule
+\quiltrows evidence/serving_main.tex
+\finish\endgroup
+
+The difference of 3.49\,ms at 500 for the 200K student is not a comparison under the same scan policy. In particular, the three-measure adapter of Appendix Z scores twelve pivot minima and four endpoint coordinates with a maximum rule. The four-measure version here also supports average squared discrepancies and order and mass features. We therefore cannot substitute the earlier adapter's timing for the cost of a scan with the new score. Appendix AG compares the two four-measure methods with the same candidate-selection routine.
+
+\clearpage
+\sub{When the answer itself changes.} Suppose a trip contains several observations at a busy intersection. Removing some of them may preserve the path but alter how many observations must be matched or assigned to a gap. In that case, even a search that evaluates ERP exactly need not return the same trips. This distinction matters because the robustness test in Appendix J deliberately retains the original neighbors as its reference.
+
+\sub{Matching the perturbation.} We repeat the full-precision specialist experiment on each 10K collection. We fix the ERP gap at the training mean, keep the first 7,000 database trips unchanged, and replace each of the last 3,000 trips in both its database and query roles. At each retention rate $p$, we draw $\max(2,\mathrm{round}(pL))$ points without replacement from a trip of length $L$ and restore their original order. We leave trips of at most four points unchanged. We draw in the order 75\%, 50\%, 25\%, using increasing trip IDs within each rate and resetting the generator to seed 2027 at the start of each collection. Draws at different rates need not be nested.
+
+We rebuild the spatial tree for each perturbed collection and compute the ten nearest neighbors under ERP, excluding the query and preferring smaller IDs on ties. We then ask how many of those ten also belong to the original reference set. In each pair below, Exact uses these new ERP neighbors and Model uses the perturbed full-precision specialist from Appendix J. Both columns measure recovery of the original top ten, not agreement between the two perturbed rankings.
+
+\tab{lrrrrrr}
+& \multicolumn{2}{c}{75\% retained} & \multicolumn{2}{c}{50\% retained} & \multicolumn{2}{c}{25\% retained}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Collection & Exact & Model & Exact & Model & Exact & Model\\\midrule
+\quiltrows evidence/matched_erp.tex
+\finish
+
+On Porto, exact ERP after retaining three quarters of the points recovers 41.46\% of the original neighbors. The full-precision model recovers 38.80\%, down from 71.68\% with clean input. The change in the reference neighborhood is therefore substantial, but the difference between 41.46 and 38.80 is not an estimate of model error on the perturbed task. The two methods may recover different subsets of the original neighbors. The score at one retention rate need not exceed that at a lower rate, as GeoLife illustrates.
+
+\sub{Checking the reference.} For each collection we also rebuild the tree without removing points. At every rate, including this clean case, the first eight ordered lists agree with exhaustive binary64 search (96 checks in total). The clean binary64 lists recover 29,999 of the 30,000 reference hits on Porto and T-Drive and all 30,000 on GeoLife. Using clean binary64 neighbors instead of the stored single-precision reference changes at most one hit per collection and rate. Neither check replaces the numerical assumptions of Theorem 5.2.
+
+\sub{Query-only perturbations.} The second experiment in Appendix J uses the earlier Porto version-3, seed-2021 shared checkpoint with channel-weighted asymmetric scoring, loaded with non-strict parameter matching. It changes only query inputs and keeps a clean compressed database. The full-precision comparison above instead changes every occurrence of a test trip. We therefore compare retention rates within each experiment rather than attributing the difference between them to quantization alone.
+
+\clearpage
+\section{Matching the scan and the query sample}
+\sub{What is held fixed?} We replay the 1,000 random Porto-1M queries from Appendix AD in both comparisons. Neither student saw these database trips in training or validation, and none belongs to the final 1,000 development trips. We exclude each query's own ID and retain the same binary64 reference. Both timed indices use 16 code bytes per trip. We keep the landmark weights selected at depth 250 and also test 500, the next depth in the earlier fusion study, to see whether a longer list recovers missed neighbors. We do not tune the depth on this sample.
+
+\sub{Separating the index from query encoding.} The middle panel of Table 5 scores all eligible records. The learned indices share the same six-layer query and database vectors, whereas the landmark code uses only analytical features. For the full-precision comparison we use Euclidean distance after applying the gate. We fit one uniform PQ, a scaled uniform PQ, and four OPQ indices on the same 50,000 training vectors, then compare them with the residual allocation of Appendix AC. The separate OPQ codes together occupy sixteen bytes. This comparison isolates how each learned index represents the same vectors. In contrast, the bottom panel times requests from the raw query through refinement. The students replace the six-layer encoder only on the query side. As in Appendix AD, the primary comparison is the 50K student versus landmarks at 500 candidates in RAM. The 200K student uses additional database trips for distillation.
+
+\sub{One scan routine.} For the timed comparison, both methods use contiguous rows of nine initial and seven remaining bytes. The residual index stores nine first-stage centroid IDs followed by seven IDs for corrections within the same blocks. For landmarks we reorder, without requantizing, the eight pivot bytes and total gap mass into the first row. The other row holds the four endpoint coordinates, two components of the vector sum and the signed orientation. Both methods use the same compiled first pass, threshold rule, sorted selector, self-exclusion and increasing-ID tie rule. Their final score functions differ because they encode different information.
+
+For the residual index, the nine initial contributions are weighted squared distances. For landmarks, with notation from Appendix AB, we use $(w_{L^2}+w_P)\sum_{j=1}^{8}d_j^2/8+w_M(\Delta M)^2$, where the weights include component scaling. In this fit only ERP uses the mass term. The final landmark score retains the maximum and endpoint terms wherever selected. For both methods the first pass sums nine FP32 lookup values and estimates a threshold from the same 4,096 rows. We retain rows at or below the 25th sample score for 250 candidates and the 41st for 500. We also disable screening for both methods at 500. Full scoring bypasses a redundant preliminary computation when the landmark score does not use it.
+
+Neither screen certifies the full ranking. We compare recall as well as time, with each method using its own final score and a common top-$C$ selection loop. We check each list for distinct, eligible IDs and verify that coverage equals the recall of the exact reranking. Every screen left enough candidates for refinement. The spatial tree supplies the exact references.
+
+\sub{Where do the two codes differ?} At 500 candidates in RAM with both screens active, similar averages conceal differences by measure. We report mean differences in recall@10 in percentage points with pointwise 95\% intervals, resampling queries as on the next page.
+
+\tab{lrr}
+Measure & Student 50K minus landmarks & Student 200K minus landmarks\\\midrule
+\quiltrows evidence/matched_measures.tex
+\finish
+
+Both students recover more ERP neighbors, even though the 50K student uses only the original training trips. Landmarks recover more neighbors on average for each of the other three measures. For Fr\'echet, the interval for the 200K student includes zero. The comparison in Appendix AD uses the same student predictions but does not screen the landmark records.
+
+\clearpage
+\sub{Recall and latency with and without screening.} We shuffle the method, measure, depth, screening policy and storage medium within each query (seed 20271224). All rows use the same 1,000 trips under all four measures. We report recall@10 after refinement in percent. The first three columns of measure scores cover Hausdorff, DTW and Fr\'echet. Full means that all non-self rows receive the final score; Screen means that only survivors do.
+
+\tab{rllrrrrrr}
+$C$ & Scan & Method & Haus. & DTW & Fr\'echet & ERP & First three & All four\\\midrule
+\quiltrows evidence/matched_recall.tex
+\finish
+
+\sub{Mean component times and whole-request latency (ms).} Search includes lookup tables, screening when enabled, scoring and selection. Refine includes fetching trajectories, evaluating distances in binary64 and ordering the ten answers. The last columns give the mean number of fully scored rows and the aligned KiB requested from NVMe. Direct denotes eight persistent workers using direct I/O. Every direct request matched the corresponding RAM request in the ordered top ten, shortlist hash and distance hash.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{lrllrrrrrrr}
+Data & $C$ & Scan & Method & Encode & Search & Refine & Mean & 95th & Scored & KiB\\\midrule
+\quiltrows evidence/matched_cost.tex
+\finish\endgroup
+
+\sub{Paired differences.} We subtract landmarks from the student for the same measure, trip, medium, depth and scan policy, then average over measures before resampling 1,000 trips with replacement 10,000 times (seed 2021). Intervals are pointwise 95\% bootstrap percentiles. They describe query variation, not training-seed or hardware variation. Positive recall differences favor the student, as do negative times.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{lrllrr}
+Data & $C$ & Scan & Method & Recall gap (points) & Time gap (ms)\\\midrule
+\quiltrows evidence/matched_intervals.tex
+\finish\endgroup
+
+\clearpage
+\sub{What happened to the apparent latency advantage?} In Appendix AD only the residual index used an initial screen. In that implementation the landmark scan took 10.47\,ms at 500 candidates, compared with 5.09\,ms for the residual scan. Once we screen both records, about 10,000 rows per query need a full score and the two scan times are within 0.06\,ms. The extra time to encode a query with the student then determines most of the difference in request time. This is why we do not use the earlier comparison to claim a speed advantage for the learned representation.
+
+Disabling both screens provides a second check. The shared routine takes considerably longer to score all landmark records than the specialized routine in Appendix AD, even though the ordered candidate lists and returned IDs agree. The common routine reads split arrays and calls a score function for each survivor, while the specialized routine scores a contiguous record directly. A full scan in the common routine incurs that cost a million times. The two versions differ in more than this detail, so we cannot isolate its share of the difference. These timings describe specific kernels, not a lower bound on the cost of either representation. For example, the 6.55\,ms entry in Appendix Z is an entire request without refinement for a different, three-measure score.
+
+\sub{What is the cost in recall?} Screening at 500 candidates changes the 200K student's mean from 97.405\% to 97.4025\%, whereas the landmark mean decreases from 97.31\% to 97.0925\%. The latter change matters when interpreting differences of a few tenths of a point. The 95\% intervals include zero for both students relative to landmarks at 500, whether both screens are active or neither is. This does not establish equality. With both screens active at 250, the landmark code has higher mean recall than either student.
+
+\sub{Memory accounting.} Table 5 counts one deployable index at a time. The residual payload includes 16 million code bytes, 128 KiB of centers, 8 MiB of cross tables, 576 KiB of preweighted centers and squared norms, 3 KiB for gates, mean and scale, and 5,842,336 bytes for one student. Landmarks use 16 million code bytes, 16 KiB of centers, 64 bytes of pivots and 256 bytes of score weights. Adding the 806,931,448 bytes of raw coordinates and offsets reduces the relative gap to less than 2\%. These are payloads, not resident-set measurements; they exclude query scratch, temporary fitting arrays and the offline teacher.
+
+\sub{Direct reads.} Each request issues one aligned read per candidate using eight workers. At 500 candidates both methods incur the same number of reads; the bytes differ because trips have different lengths and offsets. We interleave the two NVMe configurations with the RAM runs and verify their results on all 1,000 queries. This replay does not establish an equal-latency frontier or compare two storage capacities. The raw coordinates fit in RAM and remain resident as a reference.
+
+\clearpage
+\sub{Which seven bytes should we spend differently?} Uniform PQ and our large-collection index differ in how they scale the data, how many bytes they assign to each block, and how they encode additional precision. To distinguish the effect of scaling from that of spending the remaining bytes, we keep the centered, scaled vectors fixed and retain the exact nine first-stage codebooks and assignments of the residual index. These nine bytes alone yield 84.10\% coverage at 250 on the 1,000 queries of Table 5. We compare two ways to use seven more bytes.
+
+The centered uniform code gives the other seven blocks one byte each. We fit those seven codebooks on the same 50,000 training trips with clustering seed 2021. The residual code instead spends the remaining bytes correcting blocks already represented. We verify the nine common bytes and the seven correction bytes against the digests of the timed index. Both comparisons use all eligible rows, continuous six-layer query vectors and no screening or student predictions.
+
+\tab{lrrrr}
+Block & Residual layout (bytes) & Mean only & Centered uniform & Residual\\\midrule
+\quiltrows evidence/matched_blocks.tex
+\finish
+
+For each block the last three columns give the mean squared norm of the reconstruction error over the training set, in the scaled coordinates of Appendix AC. Mean only reconstructs every trip with the same training mean. The centered uniform code has total error 7.043, of which 99.64\% lies in the nine retained blocks. The mass block alone accounts for 30.88\%. Correcting the retained blocks lowers the total to 2.777, even though seven blocks now reconstruct to constants. This criterion measures representation error. It does not establish that nearest-neighbor rankings must improve.
+
+\sub{Coverage at 250 on the same queries.} We subtract the comparator's coverage from that of the residual code (94.94\%). Each row gives the comparator's four-measure mean, the difference in points and a paired 95\% query interval computed as above. The landmark reference at 250 is the full scan in Appendix AD. At 500 the full scan under the common routine reproduced all 4,000 landmark shortlists from that experiment. Direct landmark recall was not recorded for this query sample.
+
+\tab{lrrr}
+Comparator & Coverage (\%) & Difference & 95\% interval\\\midrule
+\quiltrows evidence/matched_contrast.tex
+\finish
+
+The 21.97-point comparison with plain uniform PQ measures the combined change. The 9.36-point comparison with centered uniform PQ holds scaling and the nine initial assignments fixed. It tests the allocation and coding of the seven additional bytes together, not a change in the trajectory encoder.

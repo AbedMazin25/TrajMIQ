@@ -1,0 +1,31 @@
+\newpage
+\section{GeoLife: from a raw query to the top ten}
+We timed each of the four six-layer models from Appendix S on one Intel Xeon E5-2687W v4 thread. All models used the same 200 test trips sampled without replacement. A separate warmup query exercised each budget. For each trip and measure we then shuffled the ten budgets and ran a fresh request at each setting. The 32,000 timings thus represent repeated requests, not 32,000 distinct trips. Because the trips are longer, the encoder larger and the CPU different, absolute times are not comparable to those in Appendix Q.
+
+\begin{center}
+\input{evidence/depth_latency_plot}
+\end{center}
+\textbf{Latency and shortlist depth.} Panel (a) relates recall to mean latency on the timed queries, from the scan alone through 250 candidates. Panel (b) shows how many comparisons each layout needed to reach 90\% recall for each measure in the 3,000-query study in Appendix S. These minimum depths come from observed ranks, not interpolated latencies.
+
+\sub{Request timing.} We time input preparation, encoding, lookup-table construction, scanning, candidate selection, exact binary64 comparison and sorting by distance and ID. A request at depth $C$ computes exactly $C$ distances from raw trips instead of using cached values. A scan alone computes none. Pooling four measures and 200 queries per measure, we report the mean and 95th percentile of whole-request time and the mean reranking time, all in milliseconds. Each model runs in a separate process alongside other jobs, so small timing differences are descriptive.
+
+\begingroup\setlength{\tabcolsep}{1.5pt}
+\tab{lrrrrrrrrrrrr}
+& \multicolumn{3}{c}{TrajMIQ} & \multicolumn{3}{c}{Dense mixing} & \multicolumn{3}{c}{Grouped mixing} & \multicolumn{3}{c}{No retraction}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(l){11-13}
+Depth & Mean & p95 & Rank & Mean & p95 & Rank & Mean & p95 & Rank & Mean & p95 & Rank\\\midrule
+\quiltrows evidence/depth_live_rows.tex
+\finish\endgroup
+
+TrajMIQ's encoder averaged 157.63 ms over all depths and 157.57 ms at depth 50 (length groups in Appendix Y). Refinement took 5.52 ms for 50 trips and 25.97 ms for 250. The candidate budget matters more when the query vector is already available.
+
+\newpage
+\section{GeoLife request latency by measure}
+Each row reports latency in milliseconds for 200 raw queries per layout. ``No retr.'' means no ranking-stage frame retraction. Within a row, all layouts make the same number of exact comparisons per query. Times include CPU encoding but exclude model loading and network transfer.
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{llrrrrrrrr}
+& & \multicolumn{4}{c}{Whole-request mean} & \multicolumn{4}{c}{Whole-request 95th percentile}\\
+\cmidrule(lr){3-6}\cmidrule(l){7-10}
+Measure & Depth & TrajMIQ & Dense & Grouped & No retr. & TrajMIQ & Dense & Grouped & No retr.\\\midrule
+\quiltrows evidence/depth_raw_detail.tex
+\finish\endgroup

@@ -1,0 +1,81 @@
+\newpage
+\section{Layout and checkpoint selection on GeoLife and T-Drive}
+\label{app:geolife-controls}
+
+On Porto, compression reversed the ranking of TrajMIQ and dense mixing. To test whether this persists with identical masks, we trained four GeoLife-10K variants separately from Table 4. All started from the same pretrained six-layer checkpoint (seed 2021) and used 36 ranking epochs, ten anchors per measure, a gradient budget of 128 trips and the same candidate selection procedure. Each retained 80, 127, 120 and 128 active coordinates for Hausdorff, DTW, Fr\'echet and ERP, respectively, and stored one 16-byte code per trip.
+
+\sub{What changes between variants?} TrajMIQ keeps the original block layout, whereas dense mixing inserts a bias-free linear map before the gates. Every output can use every input, but the gates still mask the same outputs. Grouped mixing restricts the map to act separately on the 80 even, 40 odd and eight mass coordinates. Both maps start at the identity. The last variant keeps the original layout and constrained initialization but releases the orthogonality constraint on all 22 projection frames during ranking.
+
+\sub{What changes between selection rules?} At epoch 1 and every even epoch, we evaluated both the current model and its exponential moving average (EMA). We selected checkpoints separately by mean validation recall in full precision, after PQ, and after reranking 250 candidates. We fit each quantizer on 6,000 training trips. The 1,000 validation queries searched the training and validation trips. Only after selection did we evaluate the 3,000 test queries against all 10,000 trips, excluding self-matches. All scores below are held-out test recall@10 (\%), averaged equally across measures. The last column measures coverage of the true ten neighbors in the first 250 candidates, equivalent to exact reranking with the same tie rule.
+
+\tab{llrlrrr}
+Selection & Layout & Epoch & Weights & FP32 & PQ16 & Refined\\\midrule
+FP32 & TrajMIQ & 32 & Current & 67.21 & 53.43 & 98.20\\
+& Dense mixing & 36 & EMA & 68.19 & 45.87 & 98.33\\
+& Grouped mixing & 32 & Current & 67.99 & 52.63 & 98.72\\
+& No ranking retraction & 34 & EMA & 67.54 & 53.70 & 98.24\\\midrule
+PQ16 & TrajMIQ & 6 & EMA & 65.25 & 55.67 & 98.21\\
+& Dense mixing & 4 & EMA & 64.04 & 50.62 & 98.09\\
+& Grouped mixing & 4 & EMA & 64.10 & 54.86 & 98.17\\
+& No ranking retraction & 6 & EMA & 65.44 & 55.74 & 98.18\\\midrule
+Refined & TrajMIQ & 26 & EMA & 66.76 & 53.91 & 98.18\\
+& Dense mixing & 36 & EMA & 68.19 & 45.87 & 98.33\\
+& Grouped mixing & 24 & EMA & 67.84 & 52.77 & 98.77\\
+& No ranking retraction & 32 & Current & 67.55 & 53.51 & 98.27\\
+\finish
+
+\sub{Where does the scan improve?} We compare scan recall before refinement, using one PQ-selected checkpoint per model for all four measures. We compute differences before rounding.
+
+\tab{lrrrrr}
+Layout & Hausdorff & DTW & Fr\'echet & ERP & Mean\\\midrule
+TrajMIQ & 55.45 & 53.54 & 63.24 & 50.45 & 55.67\\
+Dense mixing & 49.68 & 49.47 & 56.44 & 46.90 & 50.62\\
+Grouped mixing & 51.00 & 51.82 & 61.42 & 55.20 & 54.86\\
+No ranking retraction & 54.65 & 53.68 & 63.22 & 51.42 & 55.74\\\midrule
+TrajMIQ minus dense (points) & $+5.77$ & $+4.07$ & $+6.80$ & $+3.54$ & $+5.05$\\
+\finish
+
+Selecting for PQ rather than FP32 raised compressed recall by 2.24 points for TrajMIQ and 4.76 for dense mixing, narrowing the gap from 7.57 to 5.05 points. Grouped mixing gained 4.24 points over dense mixing and led on ERP. The gaps narrowed after refinement. When we selected for refined recall, grouped mixing had the highest mean, though one initialization cannot establish an ordering across seeds.
+
+\newpage
+\subsection*{GeoLife: uncertainty across queries}
+
+For each test trip we subtract the comparator's recall@10 from TrajMIQ's and average the differences over measures. We resample 3,000 trip IDs with replacement 10,000 times, keeping both systems and all four measures together. The 2.5th and 97.5th percentiles give pointwise intervals in percentage points, conditional on the 2021 fits, gallery and split. Positive differences favor TrajMIQ.
+
+\sub{Does checkpoint selection change the conclusion?} We select on validation queries and test in full precision (FP32), with a shared 16-byte scan (PQ16) or with refinement of 250 candidates.
+
+\tab{lllrrr}
+Selection & Test & Comparator & Difference & Lower 95\% & Upper 95\%\\\midrule
+FP32 & FP32 & Dense mixing & $-0.981$ & $-1.191$ & $-0.772$\\
+FP32 & PQ16 & Dense mixing & $+7.568$ & $+7.093$ & $+8.033$\\
+PQ16 & PQ16 & Dense mixing & $+5.047$ & $+4.642$ & $+5.448$\\
+PQ16 & PQ16 & Grouped mixing & $+0.809$ & $+0.474$ & $+1.133$\\
+PQ16 & PQ16 & No ranking retraction & $-0.073$ & $-0.338$ & $+0.186$\\\midrule
+PQ16 & Refined & Dense mixing & $+0.124$ & $+0.029$ & $+0.225$\\
+Refined & Refined & Dense mixing & $-0.151$ & $-0.267$ & $-0.031$\\
+Refined & Refined & Grouped mixing & $-0.587$ & $-0.697$ & $-0.479$\\
+\finish
+
+When we select by uncompressed recall, dense mixing leads in full precision, but TrajMIQ leads after we compress those same models. Selecting each model for compressed recall reduces TrajMIQ's lead to 5.05 points. The smaller gap to grouped mixing suggests that separating features by their response to reversal explains much of the difference in this run. The interval for removing retraction includes zero, which does not establish equivalence.
+
+\sub{Which measures contribute?} With both selection and evaluation based on shared PQ16 recall, TrajMIQ leads dense mixing for every measure. The largest difference is on discrete Fr\'echet and the smallest is on ERP.
+
+\tab{lrrr}
+Measure & Difference & Lower 95\% & Upper 95\%\\\midrule
+Hausdorff & $+5.767$ & $+5.057$ & $+6.460$\\
+DTW & $+4.073$ & $+3.497$ & $+4.670$\\
+Fr\'echet & $+6.803$ & $+6.133$ & $+7.487$\\
+ERP & $+3.543$ & $+2.873$ & $+4.227$\\
+\finish
+
+A neighbor ranked eleventh counts as a miss at ten but remains available to a reranker. With PQ selection, TrajMIQ and dense mixing recover 98.21\% and 98.09\% at depth 250; selecting for refinement reverses the order (98.18\% and 98.33\%).
+
+\sub{How much does the layout comparison vary across training seeds?} We repeat TrajMIQ and grouped mixing with three separately pretrained GeoLife checkpoints, matching initialization within each seed. The first two scores average recall (\%) across seeds. The remaining columns give paired differences in points (TrajMIQ minus grouped), their mean and their sample standard deviation, not a query interval.
+
+\begingroup\setlength{\tabcolsep}{3pt}
+\tab{llrrrrrrr}
+Selection & Test & TrajMIQ & Grouped & 2021 & 2022 & 2023 & Mean gap & SD\\\midrule
+\quiltrows evidence/r4_groups.tex
+\finish\endgroup
+
+With FP32 selection, compression reverses the ranking for each seed. With PQ selection, the scan gap changes sign across fits and averages 0.030 points. Selecting for refinement favors grouped mixing in all three runs.
