@@ -1,0 +1,138 @@
+\clearpage
+\section{Workloads, latency and total index memory}
+\label{app:budget}
+\sub{Which measure does the workload request?} The mean in Table 5 weights each measure equally, but that need not describe an application. Let $p$ denote the ERP share. For any average $x$ (recall or time), we compute
+\[
+ x(p)=p x_{\rm ERP}+(1-p)(x_{\rm Haus}+x_{\rm DTW}+x_{\rm Fr\acute echet})/3.
+\]
+We first apply this formula to the individual, paired RAM requests in Appendix AG. These calculations use 24,000 screened requests: 1,000 queries, four measures, three codes or students and two depths. They estimate the mean for a mixture of serial queries, not the throughput or tail latency of a concurrent server. We have no estimate of $p$ in a specific production system.
+
+\sub{What changes with the mix?} Each entry subtracts the result of the 16-byte landmark record at depth 500 from that of a TrajMIQ student. The first contrast gives the same refinement depth to both. The second allows landmarks twice as many candidate comparisons. The last contrast reports the corresponding difference in mean end-to-end latency, including query encoding. Recall differences are in percentage points; negative times favor the student.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{rlrrrrrr}
+& & \multicolumn{2}{c}{Recall: 500 vs. 500} & \multicolumn{2}{c}{Recall: 250 vs. 500} & \multicolumn{2}{c}{Time: 250 vs. 500 (ms)}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+ERP (\%) & Fit & Gap & 95\% interval & Gap & 95\% interval & Gap & 95\% interval\\\midrule
+\paperrows evidence/erp_mix.tex
+\finish\endgroup
+
+When the four measures are equally likely, the original 50K student is 0.22 points behind at the same depth. At a 50\% ERP share it leads by 1.01 points, although this comparison still charges both methods for the same number of exact comparisons rather than the same time. Reducing its list to 250 changes that lead into a 2.31-point deficit. At a 90\% ERP share, the shorter list recovers 0.75 points more than landmarks at 500, with a mean time difference of $-0.14$\,ms whose interval includes zero.
+
+\sub{Uncertainty.} Each resample draws 1,000 whole trips with replacement, jointly across measures, depths and methods. We use the same 10,000 draws as Appendix AG (Python's random generator, seed 2021) and report pointwise bootstrap percentiles. We do not interpret the first positive entry in this grid as a deployment threshold. In particular, an application that changes the refinement depth by measure has more choices than the fixed-depth policies above.
+
+\clearpage
+\sub{Can a landmark record spend the extra bytes?} With one million entries the 50K student and its residual index occupy 30,954,912 bytes. The original landmark index needs only 16,016,704. We give the analytical method a second representation, called wide, that uses the available space to increase precision without changing its features. We keep the eight pivots, the endpoint and gap summaries, the original first-stage scalar books and the validation-selected scoring coefficients. This is a precision control, not a search over the number or location of pivots.
+
+For each of the sixteen scalar fields, we divide its mean squared quantization error by its variance, floored at $10^{-20}$, on the same first 50,000 entries. The fourteen largest ratios each receive a 256-entry scalar codebook fitted to the residual. The next receives 128 centers and a packed seven-bit ID; the last retains its original precision. We initialize the centers at equally spaced interior quantiles and perform 25 Lloyd iterations per field. The samples used to fit these new books contain no test queries. The final score uses the sum of the two reconstructions for every refined field. The coarse screen remains unchanged.
+
+\tab{lrrr}
+Payload in bytes & Student + index & Landmarks & Wide landmarks\\\midrule
+Codes & 16,000,000 & 16,000,000 & 30,875,000\\
+Centers, cross terms, weighted arrays & 9,109,504 & 16,384 & 31,744\\
+Weights, scales, pivots or lookup slots & 3,072 & 320 & 384\\
+Query model & 5,842,336 & 0 & 0\\\midrule
+Index and model & 30,954,912 & 16,016,704 & 30,907,128\\
+Including coordinates and offsets & 837,886,360 & 822,948,152 & 837,838,576\\
+\finish
+
+The seven-bit field is packed across rows. We count an entire 256-entry FP32 book for it because the implementation reserves that space. The wide index uses 47,784 fewer bytes than the learned one, a difference under 0.16\% of its index payload. Both therefore fit a 30\,MiB index budget. As in Appendix AG we count deployable numerical arrays, not process RSS. Each configuration adds the same 806,931,448 bytes if raw trajectories are resident.
+
+\sub{What is timed?} We replay the same 1,000 ERP queries on one Xeon 6747P compute thread with resident coordinates. Each query sees all sixteen configurations in a shuffled order (seed 20271231). We time from reading the raw query to returning the ordered top ten. The students retain the two depths in Table 5. Each landmark variant gets six depths. The screen uses the 25th sample score at 250 and the 41st at the other depths; we do not fit new scoring coefficients by depth. Both landmarks use the same nine initial bytes for screening, with corrections in the wide record read only for survivors.
+
+We check candidate eligibility, compare coverage with the refined top ten, and verify the original 250- and 500-candidate orders and distance hashes for both students and the original landmarks. We independently unpack the seven-bit stream and check the expanded scoring kernel against explicit reconstruction on the warm-up and first test query at all six depths. The sweep is a separate timing run from Table 5. Its absolute times differ, so we compare methods within the same run, never by combining a time from one with a recall from another.
+
+\clearpage
+\sub{Measured ERP requests.} LM is the original landmark index, wide is the higher-precision version, and 50K and 200K are the two TrajMIQ students. Recall is the percentage of true top-ten neighbors recovered after exact refinement. Times are in milliseconds. Each row contains 1,000 requests.
+
+\tab{lrrrr}
+Index & Candidates & Recall (\%) & Mean & 95th percentile\\\midrule
+\paperrows evidence/erp_sweep.tex
+\finish
+
+Even allowing wide landmarks 1,000 candidates, the 50K student at 500 gains 1.98 points $[1.32,2.67]$ while taking 0.58\,ms less on average (student minus landmark time $[-0.99,-0.17]$\,ms). At shorter depths the difference in time is less clear: at 250 versus 625, the same student's time difference is $+0.11$\,ms $[-0.19,0.40]$ and its recall gain is 0.86 points $[0.14,1.60]$.
+
+\sub{Equal mean request time.} Give a landmark index the student's measured mean time $T$. For each measured depth $j$ let $t_j$ and $r_j$ be its mean time and recall. We maximize $\sum_j p_j r_j$ subject to $p_j\geq 0$, $\sum_j p_j=1$ and $\sum_j p_j t_j\leq T$. An optimum uses at most two depths: enumerate feasible individual depths and all pairs bracketing $T$. For $t_i<T<t_j$, choose depth $j$ with probability $(T-t_i)/(t_j-t_i)$ and depth $i$ otherwise, independently of the query. For example, matching the 50K student at 500 uses wide landmark depths 750 and 1,000 with approximately 28\% and 72\% probability.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{lrlrrrrr}
+Student & Depth & Rival & Budget (ms) & Student (\%) & Rival (\%) & Gap & 95\% interval\\\midrule
+\paperrows evidence/erp_equal.tex
+\finish\endgroup
+
+The rival column is the best estimated mean over these policies, not a measured fractional-depth request. We give the rival the benefit of choosing the mixture on the evaluation sample. In each of 10,000 resamples of whole trips we recompute all means, the student's budget and the rival's optimum (NumPy default generator, seed 2021). Intervals describe variation in queries conditional on this run. The analysis is exploratory, not an independent test on another city, and does not optimize unmeasured depths, query-adaptive routing or tail latency.
+
+\clearpage
+\section{Does residual coding change the preferred layout?}
+\label{app:layouts}
+\sub{A crossed comparison.} Section 6.5 fixes the million-trip encoder and compares quantizers. Here we also vary the representation, using the existing matched training runs in Appendices N and AA. All models within a dataset and seed start from the same six-layer backbone. Each uses the same training and validation split, 36 ranking epochs and a validation checkpoint chosen by full-precision mean recall@10. We make no gradient updates and select no checkpoints by residual-code test performance. The fresh full and Lite heads are a separate pair, both initialized afresh; the other three layouts use the original head initialization protocol.
+
+We re-encode all 10,000 entries from each frozen checkpoint in FP32 on a GTX 1080 Ti. Given one set of vectors, we fit both a 16-byte uniform PQ and a 16-byte residual quantizer on the first 6,000 entries only. Each layout learns its own allocation by the centered, scaled rule of Appendix AC. We apply the frozen books to all entries and check that training assignments reproduce the fitted stages. We do not transfer the Porto byte allocation to another layout or dataset.
+
+We score all eligible reconstructions under each fitted gate, without a query student or screen. For both codecs we multiply in FP32 and accumulate decoded squared-distance rankings in FP64, breaking ties by ID. Each query excludes itself. The uniform results differ from Appendix N's stored lookup scores by at most 0.005 percentage points in mean direct recall. The table reports the four-measure mean over the same 3,000 test trips. FP, PQ and RQ denote direct recall@10 in full precision, with uniform PQ and with residual coding. The remaining columns give coverage at depths 50 and 250. RAW denotes the current network at the selected epoch and EMA its moving average.
+
+\begingroup\setlength{\tabcolsep}{1.5pt}
+\tab{lrlrlrrrrrrr}
+& & & & & \multicolumn{3}{c}{Direct (\%)} & \multicolumn{2}{c}{At 50 (\%)} & \multicolumn{2}{c}{At 250 (\%)}\\
+\cmidrule(lr){6-8}\cmidrule(lr){9-10}\cmidrule(l){11-12}
+Data & Seed & Layout & Epoch & Fit & FP & PQ & RQ & PQ & RQ & PQ & RQ\\\midrule
+\paperrows evidence/residual_layouts.tex
+\finish\endgroup
+
+On GeoLife the structured head leads both forms of mixing in direct residual-code recall on every seed. The larger relative improvement for dense mixing narrows the gap from 6.68 points under uniform PQ to 4.69 with residual coding. On T-Drive, the residual code instead puts dense mixing slightly ahead and grouped mixing first. Thus allocating precision helps even when the encoder does not preserve every semantic boundary. These are cross-distribution controls at 10K, not million-scale retraining of all layouts.
+
+\clearpage
+\sub{Paired layout differences.} We subtract the second layout from the first. The first two gaps measure direct recall with uniform PQ and residual coding, respectively. The last gap compares coverage at 250 with residual coding. All differences are in percentage points. We first average over measures and available seeds for each query. Each of 10,000 bootstrap draws then samples 3,000 query IDs with replacement (NumPy default generator, seed 2021). These pointwise intervals do not measure variation due to fitting another model. Near zero, rounding can hide the sign of an endpoint.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{llrrrrr}
+Data & Comparison & PQ & RQ & 95\% interval & RQ at 250 & 95\% interval\\\midrule
+\paperrows evidence/residual_gaps.tex
+\finish\endgroup
+
+Direct rank quality is not the same as candidate coverage. At depth 250 the GeoLife residual-code difference between the structured and densely mixed layouts falls to 0.07 points, and Lite covers slightly more neighbors than the freshly initialized full head despite lower direct recall. T-Drive favors grouped mixing at both depths. The sixteen block assignments for each of the fourteen fits are available in \texttt{evidence/layout\_fits.tsv}.
+
+\sub{What is quantization-aware during training?} For the six-layer models, Eq. (7) gives the ranking component. On a batch of distinct live representations $z_i$, let $v_{bc}=\log(10^{-5}+\operatorname{Var}_i z_{i,b,c})$. For each included block take the population variance of $v_{bc}$ over its eight coordinates. The regularizer averages these within-block variances over the included blocks. It penalizes disparate coordinate scales within the subspace that a product codebook will encode. It does not minimize the eventual greedy allocation error or differentiate through discrete nearest-centroid assignments.
+
+The shared objective uses all blocks of the ungated representation and coefficient 0.01. The specialist uses the gated representation, selected blocks and coefficient 0.02. The post-gate dense and unit-sphere controls disable the penalty. The six-layer ranking runs also penalize backbone drift from the initialization (coefficient $10^{-5}$, excluding bias tables). We do not isolate the contribution of the variance term from that of the other design choices. The joint codebook experiments in Appendix AA are separate controls.
+
+\sub{How to reproduce the comparisons.} The repository's \texttt{tradeoffs.py} reads hit counts and component times and reconstructs the comparisons in Appendices AH and AI. It does not train or measure new latency. The live runners are \texttt{residual\_layouts.py} and the \texttt{--erp-budget} mode of \texttt{compare\_requests.py}. The run guide lists their inputs. We report time and memory separately from the bytes of the database codes; the full-scan comparison does not assign zero cost to computing a query.
+
+\clearpage
+\sub{Baseline fits and the shared-code comparison.} We use compact implementations of the baseline architectures. Here ``native'' means a method-specific implementation and training protocol rather than a checkout of the original authors' code. The original sixteen checks in Appendix C and Table 3 are a subset of the comparisons we investigated. In the expanded suite, the seven neural methods in Table 3 have 84 matched combinations of method, dataset and measure. Method-specific training beats the common schedule in full precision in 42 of them. Including the strongest method-specific scores leaves the specialist's PQ win count at 11 of 12, but reduces the count against uncompressed baselines from four to three. The corresponding OPQ counts against uncompressed baselines are eight and seven.
+
+\sub{What is held fixed in the OPQ comparison?} The specialist scores compare quantizers on the same checkpoint. For the nine baselines, the original PQ results and the OPQ study came from separate runs with seed 2021. The latter records both PQ and OPQ on each refit. They need not reproduce the original training outcome. The largest discrepancies are especially visible for TrajCL; the table preserves both sets rather than substituting whichever result is larger.
+
+\tab{llrrrrr}
+& & \multicolumn{2}{c}{FP32} & \multicolumn{2}{c}{PQ16} & OPQ16\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Collection & Measure & Original & Refit & Original & Refit & Refit\\\midrule
+\paperrows evidence/trajcl_refit.tex
+\finish
+
+We cannot isolate the cause of the fit differences from these records. The complete 108 original and refitted baseline comparisons, with test coverage at 50 for the refits, are in \texttt{evidence/baseline\_refits.tsv}. The file \texttt{evidence/alternate\_protocols.tsv} contains all 132 method-specific results (eleven methods, twelve settings) and 24 further common-protocol controls: a slot aggregation model and an earlier random-slice quantile head. The six-layer specialists outperform both additional controls on all twelve settings in FP32 and PQ. These two are outside the nine-method win count.
+
+\sub{A single shared code.} For each collection we select the 16-byte setting with the highest four-measure mean direct validation recall, not a different setting for each measure. RMS scaling wins on all three collections and beats the strongest original PQ baseline in 10 of 12 test cells. The exceptions are ERP on T-Drive (37.43 versus 41.39\%) and GeoLife (47.52 versus 54.83\%). The validation margins are small on T-Drive. The eight alternatives at this budget, with validation and test recalls, are in \texttt{evidence/validation\_16.tsv}. This comparison is separate from the specialist and landmark studies.
+
+\clearpage
+\section{Four-layer components and candidate selection}
+\label{app:controls}
+\sub{Reading Table 6.} These are earlier four-layer specialists, not the six-layer model with two layers removed. They use a single traversal and block gates, different count features and a different objective. Training durations, batch sizes and gradient budgets also vary. The table gives mean direct recall@10 over four measures at seed 2021 (FP32 / aligned PQ). The full per-measure values and rotation controls for all 184 available runs are in \texttt{evidence/components.tsv}. Dashes mark unavailable cells.
+
+\tab{lrrr}
+Configuration & Porto & T-Drive & GeoLife\\\midrule
+\paperrows evidence/components_means.tex
+\finish
+
+Removing the mass block and adding a post-gate dense layer each improve ten of the twelve aligned PQ scores over the four-layer reference. Removing the gate and parity features reduces eleven. On GeoLife, omitting mass raises the mean by 9.78 points, whereas omitting gates and parity costs 9.92 points. The removal results motivate the distinction between designs, not a causal claim that each component improves every search. In particular, they do not test the six-layer model's adaptive mass compression. The mathematical role of orthonormality is conditioning of the projection, not the even/odd decomposition itself.
+
+\sub{Which epoch does Appendix G compare?} Both candidate selection arms start from the same seed-2021 random model. The archived experiment ran a 50-epoch pretraining stage, but its non-strict checkpoint reader expected a different key and therefore did not restore those parameters. The same mismatch at the validation checkpoint left the final model in memory for evaluation. The released control reproduces that behavior explicitly, without the unused pretraining. The following counts come from the last history entry of each 35-epoch run, not from whichever epoch won validation. Counts include distinct reversed keys; the denominator is the 17,997,000 unordered pairs of 6,000 training trips.
+
+\tab{lrrrr}
+& \multicolumn{2}{c}{Active selection} & \multicolumn{2}{c}{Random sampling}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Measure & Calls & Fraction (\%) & Calls & Fraction (\%)\\\midrule
+\paperrows evidence/mining_costs.tex
+\finish
+
+This clarification is specific to the candidate-selection pilot. The layout study above loads the complete state dictionary strictly and checks each selection against its validation record.

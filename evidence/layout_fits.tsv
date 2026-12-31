@@ -1,0 +1,15 @@
+dataset	seed	arm	epoch	kind	B0	B1	B2	B3	B4	B5	B6	B7	B8	B9	B10	B11	B12	B13	B14	B15
+geolife	2021	dense	36	ema	2	1	1	1	1	1	0	0	0	1	2	1	1	1	2	1
+geolife	2021	fresh_full	34	raw	2	2	1	1	1	2	0	0	0	2	0	1	0	1	1	2
+geolife	2021	grouped	32	raw	2	1	1	2	1	1	0	0	0	2	2	0	0	1	1	2
+geolife	2021	lite	34	ema	1	1	1	2	1	1	1	2	1	1	1	0	0	1	2	0
+geolife	2021	structured	32	raw	2	2	1	1	1	2	0	0	0	2	0	0	0	1	2	2
+geolife	2022	dense	36	ema	2	1	1	1	1	1	0	0	0	1	1	1	1	1	2	2
+geolife	2022	grouped	36	raw	2	2	1	1	1	1	0	0	0	1	1	1	0	1	2	2
+geolife	2022	structured	34	ema	2	2	1	2	1	1	0	0	0	1	0	1	0	1	2	2
+geolife	2023	dense	36	ema	2	2	1	0	1	1	0	0	0	1	2	1	1	1	2	1
+geolife	2023	grouped	36	raw	2	2	1	1	1	1	0	0	0	1	2	1	0	0	2	2
+geolife	2023	structured	34	ema	2	2	2	1	1	1	0	0	0	2	0	1	0	0	2	2
+tdrive	2021	dense	36	ema	1	1	1	1	1	1	2	2	0	1	1	0	0	1	2	1
+tdrive	2021	grouped	32	ema	1	1	1	1	1	1	2	2	1	1	1	0	0	1	1	1
+tdrive	2021	structured	28	ema	1	1	1	1	1	1	2	2	0	2	0	0	0	1	2	1

@@ -1,0 +1,146 @@
+\clearpage
+\section{Training and selecting a shared index}
+\sub{Does ERP help the other measures?} We train $Q_3$ on Hausdorff, DTW and Fr\'echet. Starting from the same six-layer checkpoint (seed 2021), $Q_4$ also learns ERP. Both use only the three common measures for checkpoint selection and test averages.
+
+We average losses across measures for ten shared anchors per update, using 40 of 128 candidates per anchor and measure and at most 128 live embeddings. Over 36 epochs (21,600 updates), each task sees 216,000 anchors. ERP raises the total from 648,000 to 864,000 anchor--measure pairs. The table counts training distance evaluations through epoch 36, including exact positives but not validation.
+\tab{llrrrr}
+Collection & Fit & Hausdorff & DTW & Fr\'echet & ERP\\\midrule
+Porto & $Q_3$ & 3,916,449 & 8,571,521 & 3,200,362 & -- \\
+ & $Q_4$ & 3,919,337 & 8,581,176 & 3,211,347 & 5,459,742 \\
+T-Drive & $Q_3$ & 3,672,661 & 8,784,807 & 3,019,946 & -- \\
+ & $Q_4$ & 3,692,318 & 8,692,764 & 3,031,564 & 5,562,166 \\
+GeoLife & $Q_3$ & 3,101,921 & 3,311,885 & 2,626,131 & -- \\
+ & $Q_4$ & 3,109,132 & 3,296,812 & 2,618,761 & 3,393,870 \\
+\finish
+\sub{Selection and test scores.} We compare current and exponentially averaged weights at epoch 1 and every even epoch, taking the first validation maximum among 38 checkpoints for each criterion. FP32 and PQ16 give recall at ten (\%) before and after compression to 16 bytes. Coverage $C_{250}$ is the percentage of true top-ten neighbors in the first 250 PQ results. It equals recall after exact refinement with the same tie rule. Epochs follow the order $Q_3/Q_4$.
+\tab{lllrrrrr}
+Collection & Select & Test & Epochs & $Q_3$ & $Q_4$ & Gap & 95\% interval\\\midrule
+Porto & FP32 & FP32 & 26/34 & 61.466 & 62.190 & $-0.724$ & $[-0.977, -0.471]$ \\
+ & FP32 & PQ16 & 26/34 & 50.648 & 49.688 & $+0.960$ & $[+0.641, +1.290]$ \\
+ & PQ16 & PQ16 & 8/14 & 51.832 & 51.406 & $+0.427$ & $[+0.112, +0.748]$ \\
+ & PQ16 & $C_{250}$ & 8/14 & 98.618 & 98.791 & $-0.173$ & $[-0.260, -0.089]$ \\
+ & $C_{250}$ & $C_{250}$ & 16/24 & 98.774 & 98.758 & $+0.017$ & $[-0.062, +0.098]$ \\
+\midrule
+T-Drive & FP32 & FP32 & 24/30 & 51.862 & 52.638 & $-0.776$ & $[-1.011, -0.542]$ \\
+ & FP32 & PQ16 & 24/30 & 40.686 & 40.390 & $+0.296$ & $[+0.009, +0.590]$ \\
+ & PQ16 & PQ16 & 14/18 & 41.630 & 41.212 & $+0.418$ & $[+0.126, +0.711]$ \\
+ & PQ16 & $C_{250}$ & 14/18 & 95.646 & 95.923 & $-0.278$ & $[-0.440, -0.123]$ \\
+ & $C_{250}$ & $C_{250}$ & 10/22 & 95.698 & 95.814 & $-0.117$ & $[-0.289, +0.050]$ \\
+\midrule
+GeoLife & FP32 & FP32 & 36/36 & 68.603 & 67.683 & $+0.920$ & $[+0.723, +1.116]$ \\
+ & FP32 & PQ16 & 36/36 & 56.582 & 56.834 & $-0.252$ & $[-0.546, +0.041]$ \\
+ & PQ16 & PQ16 & 10/8 & 57.376 & 57.949 & $-0.573$ & $[-0.859, -0.288]$ \\
+ & PQ16 & $C_{250}$ & 10/8 & 98.817 & 98.784 & $+0.032$ & $[-0.027, +0.093]$ \\
+ & $C_{250}$ & $C_{250}$ & 22/24 & 98.948 & 98.969 & $-0.021$ & $[-0.088, +0.046]$ \\
+\finish
+Gaps are $Q_3-Q_4$ in points. We resample 3,000 test query IDs with replacement 10,000 times, keeping the two fits and all three measures together for each ID. The pointwise percentile intervals describe query variation for fixed fits, not variation across training seeds.
+
+Adding ERP raises full-precision recall on Porto and T-Drive but lowers direct PQ recall when we select for each score separately. GeoLife shows the reverse pattern. With selection for refinement, the three coverage gaps are at most 0.12 points in magnitude and all three intervals include zero.
+
+\clearpage
+\sub{Replacing the head while preserving reversal symmetry.} We keep the same reversal groups and measure masks but change how each group is built. Starting from the same GeoLife backbone (seed 2021, epoch 10), we initialize both heads and their gates afresh and fine-tune each model for 36 epochs on all four measures. Excluding the backbone and gates, Lite has 229,890 parameters and the full geometric head has 229,901.
+
+Lite replaces the projected quantiles and path features with separate multilayer perceptrons. The even branch pools means and maxima into 80 coordinates. The odd branch uses means, endpoint differences and the midpoint of each channel's extrema. Reversal negates an odd channel and exchanges its extrema, so their midpoint changes sign. Bias-free linear maps, $\tanh$ and an even gate preserve this sign change in all 40 outputs. The remaining eight coordinates form the mass block, with a separate radial sum channel that DTW masks.
+
+\sub{Selection over four measures.} Each row reports the three test scores (\%) of one checkpoint, averaged over the four measures and 3,000 queries. EMA denotes exponentially averaged weights.
+\tab{llrlrrr}
+Select & Head & Epoch & Weights & FP32 & PQ16 & $C_{250}$\\\midrule
+FP32 & Lite & 34 & EMA & 70.162 & 45.510 & 98.517 \\
+ & Full & 34 & Current & 66.087 & 54.748 & 98.456 \\
+PQ16 & Lite & 4 & EMA & 61.041 & 47.218 & 97.873 \\
+ & Full & 6 & EMA & 64.837 & 55.398 & 98.147 \\
+$C_{250}$ & Lite & 34 & Current & 70.010 & 45.637 & 98.542 \\
+ & Full & 22 & EMA & 65.890 & 55.064 & 98.485 \\
+\finish
+\sub{Where the difference arises.} Using the same criterion for selection and testing, Lite's higher FP32 average comes from DTW and ERP. After compression the full head has higher direct recall on each measure, including both DTW and ERP.
+\tab{llrrrr}
+Select and test & Head & Hausdorff & DTW & Fr\'echet & ERP\\\midrule
+FP32 & Lite & 71.353 & 62.667 & 70.870 & 75.757 \\
+ & Full & 71.893 & 58.323 & 72.153 & 61.977 \\
+PQ16 & Lite & 43.310 & 49.067 & 52.650 & 43.847 \\
+ & Full & 54.913 & 53.163 & 63.760 & 49.753 \\
+$C_{250}$ & Lite & 99.353 & 98.300 & 99.420 & 97.093 \\
+ & Full & 99.503 & 97.703 & 99.657 & 97.077 \\
+\finish
+\sub{Paired differences in points.} We repeat the query bootstrap with all four measures per ID.
+\tab{llrr}
+Select & Test & Lite minus Full & 95\% interval\\\midrule
+FP32 & FP32 & $+4.075$ & $[+3.787, +4.365]$ \\
+FP32 & PQ16 & $-9.238$ & $[-9.687, -8.782]$ \\
+PQ16 & PQ16 & $-8.179$ & $[-8.621, -7.737]$ \\
+PQ16 & $C_{250}$ & $-0.273$ & $[-0.422, -0.130]$ \\
+$C_{250}$ & $C_{250}$ & $+0.057$ & $[-0.077, +0.193]$ \\
+\finish
+At the PQ-selected checkpoints, the gap narrows from 8.18 points at rank ten to 0.27 at rank 250. Selecting for refinement brings both heads close to 98.5\% coverage. In this fit, the heads differ more in direct recall than in the share of true neighbors that reach refinement.
+
+\clearpage
+\sub{Adapting the query encoder and centroids to an existing index.} A database can keep the same 16 bytes per trajectory while changing the vectors that those bytes represent. Inspired by JPQ (Zhan et al., CIKM 2021), we hold database assignments fixed and allow the query encoder and centroids to change. We test this idea with four trajectory measures and our own losses and selection rules, rather than reproduce the published text retrieval system.
+
+For each layout, we start from the checkpoint selected by direct PQ recall. We refit the 16 codebooks on the 6,000 unweighted training vectors and encode the database once. The seed in each row identifies the original model. Quantizer fitting and subsequent training use seed 2021. The post hoc column measures this new quantizer before any updates, so its scores can differ from those for the original checkpoint. We keep the measure gates fixed throughout.
+
+Structured uses the geometric head. Dense adds a learned linear map across all coordinates before gating, whereas Grouped restricts mixing to coordinates in the same even, odd or mass group. The masked MLP replaces the geometric head and retains the scoring masks, but unlike Lite it does not separate even and odd inputs.
+
+\sub{Preliminary fixed-code training.} For each measure, we compare the ten true training neighbors with 200 negatives retrieved by asymmetric distance. We refresh the vectors used to mine negatives once per epoch and weight pairwise logistic losses by the change in discounted gain from exchanging ranks. Query updates only the query encoder, and Joint also updates the centroids. We select the epoch with the highest validation recall at ten among six trained epochs. For GeoLife 2022, the query and centroid learning rates were $2\times10^{-5}$ and $5\times10^{-4}$ in (a), and $10^{-5}$ and $5\times10^{-5}$ in (b). We used (b) for the other fits.
+\tab{llrrrrrr}
+& & \multicolumn{3}{c}{Direct PQ16} & \multicolumn{3}{c}{$C_{250}$}\\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+Collection, seed & Layout & Post hoc & Query & Joint & Post hoc & Query & Joint\\\midrule
+GeoLife 2022 (a) & Structured & 54.605 & 54.081 & 49.255 & 98.320 & 98.472 & 98.646 \\
+ & Dense & 51.633 & 51.122 & 47.182 & 98.155 & 98.395 & 98.624 \\
+ & Masked MLP & 46.376 & 45.074 & 44.198 & 97.920 & 98.279 & 98.684 \\
+\midrule
+GeoLife 2022 (b) & Structured & 54.605 & 54.138 & 51.608 & 98.320 & 98.453 & 98.261 \\
+ & Dense & 51.633 & 51.277 & 50.235 & 98.155 & 98.348 & 98.264 \\
+ & Masked MLP & 46.376 & 45.407 & 45.020 & 97.920 & 98.195 & 98.238 \\
+\midrule
+GeoLife 2023 & Structured & 54.740 & 54.566 & 51.788 & 97.998 & 98.112 & 97.903 \\
+ & Dense & 52.192 & 51.624 & 50.303 & 98.068 & 98.330 & 98.221 \\
+ & Masked MLP & 46.912 & 45.735 & 45.536 & 98.129 & 98.375 & 98.451 \\
+\midrule
+T-Drive 2021 & Structured & 39.794 & 39.473 & 38.981 & 95.560 & 95.987 & 95.348 \\
+ & Dense & 38.917 & 37.970 & 38.521 & 95.998 & 95.920 & 96.117 \\
+ & Grouped & 40.443 & 38.810 & 39.041 & 96.300 & 95.548 & 96.020 \\
+\finish
+Both updates lower direct recall relative to post hoc PQ in every row, even where coverage rises. For example, joint training on the first structured GeoLife fit costs 5.35 points at ten but adds 0.33 points at 250. These are four-measure test averages (\%).
+
+\sub{Quantization-aware training with a tied encoder.} A separate GeoLife diagnostic (seed 2022) used one encoder for queries and database trips. After two continuous epochs, we trained the encoder and centroids together for 34 epochs with hard assignments and a straight-through gradient estimator. Optimization was unstable. With PQ selection, direct recall was 47.85\% for Structured and 21.57\% for Dense, with final training losses of 19.7980 and 332.7827, respectively. Validation selected EMA weights at epochs 32 and 4, respectively. The instability precludes attributing the difference to layout alone.
+
+\clearpage
+\sub{Limiting changes to queries and centroids.} We now mine 40 candidates per query and measure at each minibatch. After excluding the query and its 20 true neighbors, we rank training trips by current asymmetric distance. We take the first 12 and sample four each from ranks 13--250 and beyond 250. We add back the 20 neighbors and sort by target distance and ID.
+
+In block $b$, let $q_{ib}$ denote query $i$, $c_{bk}$ centroid $k$ and $n_{bk}$ its training count. Superscript 0 denotes initialization. With $r_b^2$ the initial mean squared reconstruction error in the block, floored at $10^{-8}$, we minimize
+\[
+ \tfrac14\sum_\mu \mathcal L_{\rm S2}^{\mu}
+ +0.10\,\mathbb E_{i,b}\frac{\norm{q_{ib}-q^0_{ib}}_2^2}{r_b^2}
+ +0.05\,\mathbb E_b\sum_k\frac{n_{bk}+8}{6000+256\cdot8}
+ \frac{\norm{c_{bk}-c^0_{bk}}_2^2}{r_b^2}.
+\]
+The Stage 2 ranking and calibration terms use distances from continuous queries to decoded vectors. After each update we cap centroid displacement at $0.15r_b n_{bk}/(n_{bk}+16)$, so unused centroids stay fixed. Query, Book and Joint train the query encoder, centroids or both, respectively. We use batches of 32, with starting rates of $10^{-6}$ for the backbone, $3\times10^{-6}$ for the head and $10^{-3}$ for centroid SGD. A 32-step warmup precedes cosine decay to one tenth of each rate.
+
+\sub{Direct PQ recall (\%).} We validate at steps 0, 47, 94 and 141 and after each of six epochs of 188 steps. Among trained checkpoints matching or exceeding the initial validation $C_{250}$, we maximize validation recall at ten, breaking ties by coverage. All 27 runs have eligible checkpoints. The last column gives the steps selected before testing for Query, Book and Joint.
+\tab{llrrrrr}
+Collection, seed & Layout & Post hoc & Query & Book & Joint & Steps (Q/B/J)\\\midrule
+GeoLife 2022 & Structured & 54.605 & 54.609 & 55.016 & 54.993 & 376/940/940 \\
+ & Dense & 51.633 & 51.842 & 52.006 & 52.133 & 564/940/1128 \\
+ & Masked MLP & 46.376 & 46.593 & 46.887 & 46.995 & 1128/1128/940 \\
+GeoLife 2023 & Structured & 54.740 & 54.865 & 55.063 & 55.154 & 376/1128/1128 \\
+ & Dense & 52.192 & 52.458 & 52.357 & 52.703 & 940/940/564 \\
+ & Masked MLP & 46.912 & 47.072 & 47.043 & 47.400 & 940/188/1128 \\
+T-Drive 2021 & Structured & 39.794 & 39.917 & 40.362 & 40.399 & 752/1128/752 \\
+ & Dense & 38.917 & 39.183 & 38.991 & 39.220 & 1128/940/1128 \\
+ & Grouped & 40.443 & 40.849 & 40.536 & 40.934 & 752/752/1128 \\
+\finish
+\sub{Coverage at 250 (\%).} The last column subtracts post hoc coverage from joint coverage in points. Both tables average over the four measures at the same selected checkpoints.
+\tab{llrrrrr}
+Collection, seed & Layout & Post hoc & Query & Book & Joint & Joint gap\\\midrule
+GeoLife 2022 & Structured & 98.320 & 98.348 & 98.348 & 98.363 & $+0.043$ \\
+ & Dense & 98.155 & 98.183 & 98.189 & 98.238 & $+0.083$ \\
+ & Masked MLP & 97.920 & 98.094 & 97.962 & 98.111 & $+0.191$ \\
+GeoLife 2023 & Structured & 97.998 & 98.018 & 98.053 & 98.071 & $+0.073$ \\
+ & Dense & 98.068 & 98.138 & 98.111 & 98.167 & $+0.098$ \\
+ & Masked MLP & 98.129 & 98.252 & 98.133 & 98.273 & $+0.144$ \\
+T-Drive 2021 & Structured & 95.560 & 95.592 & 95.748 & 95.773 & $+0.213$ \\
+ & Dense & 95.998 & 96.022 & 96.008 & 96.021 & $+0.023$ \\
+ & Grouped & 96.300 & 96.380 & 96.306 & 96.401 & $+0.101$ \\
+\finish
+Joint training raises direct recall by 0.30--0.62 points over post hoc PQ. Updating only the centroids gives slightly higher recall on the structured GeoLife model from seed 2022. After joint training, Structured has the highest direct recall on GeoLife and Grouped on T-Drive. Because the loss, sampling and selection all changed together, these comparisons do not isolate the effect of the penalty.

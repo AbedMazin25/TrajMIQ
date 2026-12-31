@@ -1,0 +1,92 @@
+\newpage
+\section{The same code budget with optimized rotations}
+We freeze the joint encoder and fit rotations and codebooks on 6,000 training vectors. At $b$ total bytes, each dedicated code has $b/4$ subspaces of width $512/b$, retaining masked zeros. Shared codes have $b$ subspaces of width $128/b$. The four measure columns report scan recall@10 (\%); the last two show mean coverage of the true ten neighbors among 50 or 250 candidates. We exclude self-matches and break ties by ID. RMS uses the weights in Appendix K.
+
+\tab{lr lrrrrrr}
+Collection & Bytes & Layout & Hausdorff & DTW & Fr\'echet & ERP & Top 50 & Top 250\\\midrule
+\paperrows evidence/budget_detail.tex
+\finish
+
+\newpage
+\section{Sensitivity to quantization and workload}
+\sub{Does a rotation close the gap?} We subtract mean recall@10 for four dedicated OPQ codes from that for one shared plain code, in points. The last column compares coverage at 250 candidates. The paired intervals use 10,000 resamples of test trip IDs rather than training seeds, keeping all four measures together.
+\tab{lrrrrr}
+Collection & Bytes & Scan difference & Lower 95\% & Upper 95\% & Top 250 difference\\\midrule
+\paperrows evidence/budget_intervals.tex
+\finish
+Dedicated OPQ narrows the gap in several settings, especially on T-Drive. The shared scan still has higher mean recall at every tested budget on each collection. Refinement sometimes reverses this ordering because a shortlist can include true neighbors ranked below tenth.
+
+\sub{A change of coordinates, not another training stage.} Given measure priorities $\alpha_\mu\ge0$ summing to one, define $s_j^2=\sum_\mu\alpha_\mu w_{\mu,j}^2$. For any reconstruction $\hat z$ of $z$,
+\[
+ \sum_\mu\alpha_\mu\lVert w_\mu\odot(z-\hat z)\rVert_2^2
+ =\sum_j s_j^2(z_j-\hat z_j)^2.
+\]
+We fit PQ to $s\odot z$. A coordinate with zero scale contributes nothing to any measure with positive priority, so we reconstruct it as zero. All priorities here are positive. Rescaling changes the distortion objective without changing the number of stored indices or directly optimizing which neighbors the index retrieves.
+
+\sub{Varying ERP priority.} For this sensitivity analysis only, we divide each measure's gate vector by its own root mean square before computing $s$ so that a large global calibration constant cannot dominate the fit. We give ERP the stated priority and divide the rest equally, always evaluating with the original scoring weights. ``Selected'' maximizes mean validation scan recall over plain PQ, unnormalized uniform RMS and the four normalized alternatives. The final column gives held-out recall for that single choice across all test measures.
+\tab{lrrrrrlr}
+& & \multicolumn{4}{c}{Normalized ERP priority} & & \\
+\cmidrule(lr){3-6}
+Collection & Bytes & 10\% & 25\% & 50\% & 75\% & Selected & Test mean\\\midrule
+\paperrows evidence/budget_sensitivity.tex
+\finish
+In the selected column, rms denotes equal priorities with the learned gate scales intact. The unitERP variants use normalized gates. Table 4 presents fixed policies rather than combining the best entries from these alternatives. Appendix K gives per-measure ERP results and the change in the mean at 16 bytes.
+
+\newpage
+\section{Matched raw-query cost on Porto-1M}
+\sub{Requests.} The second four-layer panel in Appendix AF allows larger dedicated indices. Appendix Y instead matches total code bytes in a separate run. We make two passes over the final 200 trips under four measures. For each query in each pass, we randomize the order of the twelve requests (six indices, with and without refinement). Each request preprocesses and encodes the original trip in memory without reusing any embedding. We thus time 19,200 calls on 200 distinct trips, excluding loading, model and index construction, JIT compilation, warmup, network transfer and disk access.
+
+All encoders (one shared and four specialists) have four layers. We use strict checkpoint loading and compare recomputed CPU vectors with stored vectors before timing. Each shared code array has the same SHA-256 digest across all four measures. Query time includes the dedicated OPQ transform where applicable. We fix the index settings rather than tuning them: IVF-PQ searches 64 of 1,000 lists, and HNSW uses connectivity 32, construction width 128 and search width 256. Faiss uses one thread throughout, including graph construction.
+
+\tab{llrrrrr}
+Index & Request & Hausdorff & DTW & Fr\'echet & ERP & Mean recall\\\midrule
+\paperrows evidence/request_detail.tex
+\finish
+
+\sub{Whole requests in milliseconds.} We pool both passes across measures for the percentiles. The totals include encoding and refinement, whose mean times we also report separately. Refinement includes exact distances on 250 non-self candidates, sorting by distance then ID, and returning ten IDs. We evaluate the returned IDs against the benchmark's cached neighbors outside the timed region.
+\tab{llrrrrrr}
+Index & Request & Mean & Median & 95th & 99th & Encoding & Refinement\\\midrule
+\paperrows evidence/request_times.tex
+\finish
+
+In both Porto-1M panels, Top 50 measures coverage of the true ten in the first 50 recorded candidates, not a separately timed request. Appendices H, I and L report earlier runs with different timing boundaries. Index rebuilds, query precision and candidate limits can also change results.
+
+\newpage
+\section{Construction costs and matched exact search}
+\sub{What stays resident?} Both storage estimates cover all four measures, with the second adding 769.55 MiB of raw trips. We timed four builds after encoding and report seconds per index, though a shared deployment needs only one build.
+\tab{lrrrr}
+Index & Index MiB & With raw trips & Minimum build & Maximum build\\\midrule
+\paperrows evidence/request_cost.tex
+\finish
+We count centroids for PQ, rotations as well for OPQ, and IDs, coarse centroids and residual tables for IVF-PQ. For HNSW we count vectors and 64 base-layer IDs but omit upper levels. While these estimates exclude weights and buffers, the observed peak of 3.79 GiB covers the whole process, including both encoders, all six alternatives and evaluation data.
+
+\sub{Matched exact queries.} We run all methods on one thread in random order per query, using IDs 999800--999899 on Porto-1M and 9900--9999 on GeoLife. Timings include top-ten selection and any applicable summaries and pivots but exclude construction and JIT warmup. Linear search uses bounds and early abandonment, while the tree starts without neural seeds.
+
+\tab{llrrrrrl}
+& & \multicolumn{3}{c}{Mean time (ms)} & \multicolumn{2}{c}{Time ratios} & \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-7}
+Collection & Measure & Full scan & Linear & Tree & Full/tree & Linear/tree & 95\% interval\\\midrule
+\paperrows evidence/exact_paired_rows.tex
+\finish
+Using the same binary64 distance kernels, both accelerated methods matched all 800 ordered results of exhaustive search, including ID ties. We report ratios of mean latencies and form the linear/tree intervals by resampling 100 paired IDs 10,000 times per setting. This empirical check does not extend Theorem 5.2.
+
+\input{evidence/archive_systems_notes}
+
+\clearpage
+\sub{Does the order of bound evaluation change the comparison?} The preceding linear scan computes the full leaf bound for each trip before comparing it to the threshold. This is different from a cascade that checks inexpensive conditions first. In particular, a scan that rejects a trip from its box faces or endpoints need not read the original points. We compare both implementations of the linear scan and both implementations of the tree in a separate, interleaved experiment. The four columns of times below all come from that run, not from a combination of runs.
+
+For Hausdorff we first compare box faces. For DTW and Fr\'echet we first check the endpoints, retaining the singleton rule. For ERP we first use mass and pivot discrepancies. Each method can stop accumulating a nonnegative point-to-box bound once it suffices to exclude the trip. The optimized tree also checks inexpensive node bounds before calculating the full priority of a surviving node, and places the trip summaries in leaf order. We do not add a new bound or change the distance kernels. In the benchmark, both layouts coexist to support paired queries, so we do not claim a reduction in memory from this experiment.
+
+\sub{Paired times.} We replay the same 100 queries per measure and collection as the preceding matched study on a single CPU thread. We warm up the compiled kernels, shuffle the four methods within each query (seed 2021) and time the entire search from the query coordinates through ordered IDs, excluding construction and compilation. Times are means in milliseconds. The ratio divides the mean time of the cheap-first linear scan by that of the cheap-first tree. Each pointwise 95\% interval uses 10,000 resamples of the 100 paired query IDs (NumPy default generator, seed 2021), recomputing the ratio of means on each draw.
+
+\begingroup\setlength{\tabcolsep}{2pt}
+\tab{llrrrrrr}
+& & \multicolumn{2}{c}{Linear scan (ms)} & \multicolumn{2}{c}{Tree (ms)} & \multicolumn{2}{c}{Cheap-first comparison}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+Collection & Measure & Original & Cheap first & Original & Cheap first & Ratio & 95\% interval\\\midrule
+\paperrows evidence/bound_order.tex
+\finish\endgroup
+
+The cheap-first scan beats the original tree on all four Porto-1M measures. With cheap-first evaluation on both sides, the tree has a lower mean in all eight settings. These comparisons reflect the combined effects of bound ordering and summary layout. The benchmark checks that each linear variant makes the same number of distance calls as its counterpart and that the two tree variants do likewise. We also verify that the ordered top ten for all four methods agree with the archived exhaustive lists in all 800 cases. The extra speed therefore does not come from accepting approximate answers.
+
+Table 5's 10K panel, Figures 5(b) and 7(c), and the warm-start measurements in Appendix AE refer to earlier implementations, not the new timings above. In particular, the 10K ERP pruning fractions describe the archived configuration and can differ with changes to pivot or box bounds. Timing ratios should be compared only within their own runs.
